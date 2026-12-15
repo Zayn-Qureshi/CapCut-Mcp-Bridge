@@ -1,0 +1,16 @@
+[project]
+name = "capcut-mcp"
+version = "0.1.0"
+description = "MCP server that lets AI assistants edit CapCut desktop projects"
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.3", "pillow", "imageio"]
+
+[project.scripts]
+capcut-mcp = "capcut_mcp.server:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["capcut_mcp"]

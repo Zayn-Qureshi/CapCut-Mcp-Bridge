@@ -106,6 +106,9 @@ class Project:
         """Snapshot the current state, then write the new content to every copy CapCut uses."""
         self.ensure_writable()
         self.snapshot(reason)
+        # CapCut lays out the main track by list order, so keep every track's clips in time order
+        for track in content.get("tracks", []):
+            track.get("segments", []).sort(key=lambda s: s["target_timerange"]["start"])
         content["duration"] = compute_duration(content)
         content["update_time"] = _now_us()
         tl = self.timeline_dir
@@ -123,7 +126,12 @@ class Project:
     # ---------- snapshots / undo ----------
     @property
     def snapshot_dir(self) -> Path:
-        return config.DATA_DIR / "snapshots" / self.name
+        # keyed by CapCut's draft id too, so a re-created project with the same name starts clean
+        try:
+            did = (_read_json(self.folder / "draft_meta_info.json").get("draft_id") or "")[:8]
+        except (OSError, ValueError):
+            did = ""
+        return config.DATA_DIR / "snapshots" / (f"{self.name}-{did}" if did else self.name)
 
     def snapshot(self, reason: str = "") -> str | None:
         if not self.content_path.exists():

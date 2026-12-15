@@ -1,0 +1,267 @@
+"""CapCut MCP server (stdio). Lets any MCP client (Claude Code, Claude Desktop, Antigravity...)
+edit CapCut desktop projects.
+
+Times are seconds (1.5) or 'mm:ss.ms'. Clips are addressed by the 8-character id that
+project(action='inspect') prints, or by 'v0:2' (track v0, third clip by time).
+CapCut must not have the project open while it is changed: use the home page in CapCut.
+"""
+from __future__ import annotations
+
+import inspect
+import json
+import time
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from . import catalog as cat
+from . import config, edit, timeline as tl
+from .project import CapCutError, Project, create_project, list_projects, RATIOS
+
+mcp = MCPServer("capcut", instructions=__doc__)
+
+# ---------------- action registry (shared by the tools and by batch) ----------------
+EDIT_ACTIONS = {
+    ("timeline", "add"): tl.add_media,
+    ("timeline", "trim"): edit.trim,
+    ("timeline", "extend"): edit.extend,
+    ("timeline", "split"): edit.split,
+    ("timeline", "delete"): edit.delete,
+    ("timeline", "move"): edit.move,
+    ("timeline", "duplicate"): edit.duplicate,
+    ("timeline", "replace_media"): edit.replace_media,
+    ("timeline", "set"): edit.set_props,
+    ("timeline", "fade"): edit.fade,
+    ("timeline", "close_gaps"): edit.close_gaps,
+    ("timeline", "track"): edit.track_op,
+    ("text", "add"): tl.add_text,
+    ("text", "replace"): edit.replace_text,
+    ("text", "set"): edit.set_props,
+}
+
+
+def _call(fn, content, args: dict):
+    sig = inspect.signature(fn)
+    params = list(sig.parameters)[1:]  # skip content
+    accepts = {k: v for k, v in args.items() if v is not None and k in params}
+    unknown = sorted(k for k, v in args.items() if v is not None and k not in params)
+    if unknown:
+        raise CapCutError(f"{fn.__name__} does not take {', '.join(unknown)}. It takes: {', '.join(params)}")
+    return fn(content, **accepts)
+
+
+def _run(project: str, tool: str, action: str, args: dict) -> str:
+    fn = EDIT_ACTIONS.get((tool, action))
+    if fn is None:
+        valid = sorted(a for t, a in EDIT_ACTIONS if t == tool)
+        raise CapCutError(f"Unknown action '{action}' for {tool}. Actions: {', '.join(valid)}")
+    proj = Project.open(project)
+    proj.ensure_writable()
+    content = proj.load()
+    result = _call(fn, content, args)
+    saved = proj.save(content, reason=f"{tool}.{action}")
+    return _ok({**result, **saved})
+
+
+def _ok(data: Any) -> str:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def _err(e: Exception) -> str:
+    return _ok({"error": str(e)})
+
+
+def _guard(f):
+    def wrapper(*a, **k):
+        try:
+            return f(*a, **k)
+        except (CapCutError, ValueError) as e:
+            return _err(e)
+    wrapper.__name__, wrapper.__doc__ = f.__name__, f.__doc__
+    wrapper.__signature__ = inspect.signature(f)
+    return wrapper
+
+
+# ---------------- tools ----------------
+@mcp.tool()
+@_guard
+def project(action: str, name: str | None = None, ratio: str | None = None, width: int | None = None,
+            height: int | None = None, fps: float = 30.0, snapshot_id: str | None = None) -> str:
+    """CapCut projects.
+    action: list | create | inspect | snapshots | undo
+    - create: name, ratio ('16:9','9:16','1:1','4:5','4:3','21:9') or width+height, fps
+    - inspect: name -> tracks and clips with ids, times, media, text
+    - snapshots: name -> undo points (one is taken before every change)
+    - undo: name, snapshot_id (default: the latest)"""
+    if action == "list":
+        out = []
+        for p in list_projects():
+            try:
+                meta = json.loads((p / "draft_meta_info.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                meta = {}
+            out.append({"name": p.name, "duration": round((meta.get("tm_duration") or 0) / 1e6, 2),
+                        "open_in_capcut": (p / ".locked").exists(),
+                        "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(p.stat().st_mtime))})
+        return _ok({"drafts_folder": str(config.drafts_root()), "projects": out})
+    if not name:
+        raise CapCutError("name is required.")
+    if action == "create":
+        if ratio:
+            if ratio not in RATIOS:
+                raise CapCutError(f"ratio must be one of {', '.join(RATIOS)} (or give width and height).")
+            width, height = RATIOS[ratio]
+        width, height = width or 1920, height or 1080
+        proj = create_project(name, width, height, fps)
+        return _ok({"created": proj.name, "size": f"{width}x{height}", "fps": fps,
+                    "note": "It appears in CapCut's project list (scroll down on the home page)."})
+    proj = Project.open(name)
+    if action == "inspect":
+        return _ok({"project": proj.name, "open_in_capcut": proj.is_open_in_capcut, **tl.summary(proj.load())})
+    if action == "snapshots":
+        snaps = proj.snapshots()
+        return _ok({"project": proj.name, "count": len(snaps), "latest": snaps[:20]})
+    if action == "undo":
+        return _ok(proj.undo(snapshot_id))
+    raise CapCutError("action must be list, create, inspect, snapshots or undo.")
+
+
+@mcp.tool()
+@_guard
+def timeline(action: str, project: str, path: str | None = None, clip: str | None = None,
+             start: str | float | None = None, track: str | int | None = None,
+             source_in: str | float | None = None, source_out: str | float | None = None,
+             duration: str | float | None = None, at: str | float | None = None,
+             head: str | float | None = None, tail: str | float | None = None, ripple: bool | None = None,
+             speed: float | None = None, volume: float | None = None, x: float | None = None,
+             y: float | None = None, scale: float | None = None, scale_x: float | None = None,
+             scale_y: float | None = None, rotation: float | None = None, opacity: float | None = None,
+             flip_h: bool | None = None, flip_v: bool | None = None, visible: bool | None = None,
+             keep_length: bool | None = None, fade_in: str | float | None = None,
+             fade_out: str | float | None = None, mute: bool | None = None, hide: bool | None = None,
+             from_time: str | float | None = None) -> str:
+    """Clips on the timeline (video, image, audio).
+    action:
+    - add: path, [start (default: end of track), track (0 main | 1.. | 'new' overlay), source_in, source_out,
+           duration, speed, volume]. Images default to 5 s.
+    - trim: clip, head and/or tail seconds to cut off, [ripple]
+    - extend: clip, head and/or tail seconds to reveal
+    - split: clip, at (timeline seconds)
+    - delete: clip, [ripple]
+    - move: clip, [start, track]
+    - duplicate: clip, [start, track]
+    - replace_media: clip, path
+    - set: clip + any of speed, volume, x, y (-1..1 = edge), scale, scale_x, scale_y, rotation (deg),
+           opacity (0-1), flip_h, flip_v, visible, keep_length
+    - fade: clip, fade_in, fade_out (audio)
+    - close_gaps: [track e.g. 'v0', from_time]
+    - track: track ('v0','a1'...), mute and/or hide"""
+    args = {k: v for k, v in locals().items() if k not in ("action", "project")}
+    return _run(project, "timeline", action, args)
+
+
+@mcp.tool()
+@_guard
+def text(action: str, project: str, text: str | None = None, clip: str | None = None,
+         start: str | float | None = None, duration: str | float | None = None, track: str | int | None = None,
+         size: float | None = None, color: str | None = None, bold: bool | None = None,
+         italic: bool | None = None, underline: bool | None = None, align: int | None = None,
+         x: float | None = None, y: float | None = None, alpha: float | None = None,
+         outline_color: str | None = None, outline_width: float | None = None,
+         background_color: str | None = None, background_alpha: float | None = None,
+         shadow: bool | None = None, font: str | None = None, letter_spacing: int | None = None,
+         line_spacing: int | None = None, scale: float | None = None, rotation: float | None = None,
+         opacity: float | None = None) -> str:
+    """Text and titles.
+    action:
+    - add: text, [start, duration (3 s), track, size (8), color '#RRGGBB', bold, italic, underline,
+           align (0 left,1 centre,2 right), x, y (-1..1; captions ~ -0.8), alpha, outline_color, outline_width,
+           background_color, background_alpha, shadow, font (catalog kind 'font'), letter_spacing, line_spacing]
+    - replace: clip, text (keeps the style)
+    - set: clip + x, y, scale, rotation, opacity"""
+    args = {k: v for k, v in locals().items() if k not in ("action", "project")}
+    if action == "replace":
+        args = {"clip": clip, "text": text}
+    elif action == "set":
+        args = {"clip": clip, "x": x, "y": y, "scale": scale, "rotation": rotation, "opacity": opacity}
+    else:
+        args.pop("clip", None)
+        for k in ("scale", "rotation", "opacity"):
+            args.pop(k, None)
+    return _run(project, "text", action, args)
+
+
+@mcp.tool()
+@_guard
+def media(action: str, path: str) -> str:
+    """Media files. action: probe (duration, size, audio) for a local video, image or audio file."""
+    if action != "probe":
+        raise CapCutError("action must be probe.")
+    info = tl.probe(path)
+    if info.get("duration") is not None:
+        info["duration"] = round(info["duration"], 3)
+    return _ok(info)
+
+
+@mcp.tool()
+@_guard
+def catalog(action: str = "search", kind: str | None = None, query: str = "", source: str | None = None,
+            free_only: bool = False, limit: int = 30, offset: int = 0) -> str:
+    """Find CapCut resources by name.
+    action: kinds (counts per kind) | search (kind, query, [source 'capcut'|'jianying', free_only, limit, offset])
+    kinds: transition, filter, effect, body_effect, intro, outro, combo, text_intro, text_outro, text_loop,
+    font, mask, voice_filter, voice_character, speech_to_song, audio_scene, tone.
+    'pro': true items need CapCut Pro at export. 'jianying' items are from the Chinese edition (unverified)."""
+    if action == "kinds":
+        return _ok(cat.counts())
+    return _ok(cat.search(kind, query, source, free_only, limit, offset))
+
+
+@mcp.tool()
+@_guard
+def batch(project: str, steps: list[dict]) -> str:
+    """Run many edits on one project and save once (one undo point).
+    steps: [{"tool": "timeline"|"text", "action": "...", "args": {...}}, ...] with the same args as those tools.
+    If any step fails nothing is saved and the failing step is reported."""
+    proj = Project.open(project)
+    proj.ensure_writable()
+    content = proj.load()
+    results = []
+    for i, step in enumerate(steps):
+        tool, action, args = step.get("tool"), step.get("action"), step.get("args") or {}
+        fn = EDIT_ACTIONS.get((tool, action))
+        if fn is None:
+            raise CapCutError(f"Step {i}: unknown {tool}.{action}. Nothing was saved.")
+        try:
+            results.append(_call(fn, content, args))
+        except (CapCutError, ValueError) as e:
+            raise CapCutError(f"Step {i} ({tool}.{action}) failed: {e}. Nothing was saved.")
+    saved = proj.save(content, reason=f"batch of {len(steps)}")
+    return _ok({"steps": results, **saved})
+
+
+@mcp.tool()
+@_guard
+def app(action: str = "status") -> str:
+    """CapCut app. action: status (is CapCut installed/running, which project is open, tools found)."""
+    import subprocess
+    running = False
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe", "/NH"], capture_output=True,
+                             text=True, timeout=10).stdout
+        running = "CapCut.exe" in out
+    except Exception:
+        pass
+    open_projects = [p.name for p in list_projects() if (p / ".locked").exists()]
+    exe = config.capcut_exe()
+    return _ok({"capcut_installed": bool(exe), "capcut_exe": str(exe) if exe else None, "running": running,
+                "open_project": open_projects[0] if open_projects else None,
+                "drafts_folder": str(config.drafts_root()), "ffprobe": config.find_tool("ffprobe")})
+
+
+def main():
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

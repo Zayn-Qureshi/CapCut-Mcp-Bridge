@@ -1,9 +1,17 @@
 """CapCut MCP server (stdio). Lets any MCP client (Claude Code, Claude Desktop, Antigravity...)
-edit CapCut desktop projects.
+edit CapCut desktop projects by writing their project files. It never clicks or types in CapCut.
+
+Workflow:
+1. Edit with project/timeline/text/visual/audio (or many steps in one batch call). The project must be
+   closed in CapCut (on CapCut's home page); app(action='status') shows which project is open.
+2. Ask the user to open the project in CapCut to look at it, and to press Export (top right) when happy.
+   Never ask them to press Share; posting is theirs.
+3. app(action='check_export') checks the exported file against the project and returns a preview image path.
+CapCut's own AI features (auto captions, remove background, etc.) are done by the user in CapCut; the MCP
+does not trigger them. To reuse something made in CapCut, use the learn tool.
 
 Times are seconds (1.5) or 'mm:ss.ms'. Clips are addressed by the 8-character id that
 project(action='inspect') prints, or by 'v0:2' (track v0, third clip by time).
-CapCut must not have the project open while it is changed: use the home page in CapCut.
 """
 from __future__ import annotations
 
@@ -15,7 +23,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from . import catalog as cat
-from . import config, edit, learn as lrn, timeline as tl, visual as vis
+from . import config, edit, exports, learn as lrn, timeline as tl, visual as vis
 from .project import CapCutError, Project, create_project, list_projects, RATIOS
 
 mcp = MCPServer("capcut", instructions=__doc__)
@@ -330,8 +338,28 @@ def batch(project: str, steps: list[dict]) -> str:
 
 @mcp.tool()
 @_guard
-def app(action: str = "status") -> str:
-    """CapCut app. action: status (is CapCut installed/running, which project is open, tools found)."""
+def app(action: str = "status", project: str | None = None, folder: str | None = None, file: str | None = None,
+        frames: int = 4) -> str:
+    """CapCut app state and exports. The MCP never clicks or types in CapCut: you open projects and press Export.
+    action:
+    - status: is CapCut installed/running, which project is open (edits need it closed: Menu > Back to home page)
+    - exports: project, [folder] -> export files found, newest first
+    - check_export: project, [folder or file, frames (preview images, 0-12)] -> length, size, codecs and audio checked
+      against the project, plus a preview image path showing evenly spaced frames"""
+    if action == "exports":
+        if not project:
+            raise CapCutError("project is required.")
+        hits = exports.find(project, folder)
+        return _ok({"project": project, "folders": [str(d) for d in exports.export_dirs(folder)],
+                    "exports": [{"file": str(p), "size_mb": round(p.stat().st_size / 1e6, 1),
+                                 "exported": time.strftime("%Y-%m-%d %H:%M", time.localtime(p.stat().st_mtime))}
+                                for p in hits[:10]]})
+    if action == "check_export":
+        if not project:
+            raise CapCutError("project is required.")
+        return _ok(exports.check(project, folder, file, frames))
+    if action != "status":
+        raise CapCutError("action must be status, exports or check_export.")
     import subprocess
     running = False
     try:
@@ -342,9 +370,9 @@ def app(action: str = "status") -> str:
         pass
     open_projects = [p.name for p in list_projects() if (p / ".locked").exists()]
     exe = config.capcut_exe()
-    return _ok({"capcut_installed": bool(exe), "capcut_exe": str(exe) if exe else None, "running": running,
+    return _ok({"capcut_installed": bool(exe), "running": running,
                 "open_project": open_projects[0] if open_projects else None,
-                "drafts_folder": str(config.drafts_root()), "ffprobe": config.find_tool("ffprobe")})
+                "drafts_folder": str(config.drafts_root()), "ffprobe": bool(config.find_tool("ffprobe"))})
 
 
 def main():

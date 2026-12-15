@@ -131,7 +131,7 @@ D = project file · A = app control · L = learn mode first (format not yet know
 | Camera tracking | A ✱ |
 | Long video to shorts, auto cut, remove filler words, script to video, AI avatars, AI image/video generation | A ✱ |
 
-These depend on CapCut's servers, your account and Pro status. The MCP triggers them and waits for the result. It can't run them itself.
+**Decision (2026-12-15): out of scope.** You run these yourself in CapCut when you want them. The MCP does not drive CapCut's window (see section 10).
 
 ### Export and share
 | Feature | Layer |
@@ -189,9 +189,9 @@ If (b) fails, editing of CapCut-made projects and learn mode are limited, and mo
 All `visual` actions. Learn mode fills the L items: speed curves, blend modes, freeze, reverse, crop, HSL, curves, LUT, adjustment layer, compound clips, markers.
 **Done when:** each L item is recorded from CapCut, written by the MCP, and reopens identically.
 
-### Phase 3 — app control
-`app` (launch, open, close, export) first, then `ai`, auto captions, TTS, stock libraries, voice enhance and the rest of the A items, one by one.
-**Done when:** export produces an MP4 with no clicks from you, and each AI action has a test that runs it on a sample clip.
+### Phase 3 — export check (redefined 2026-12-15)
+No app control. You open projects and press Export, and CapCut's AI features are yours to use in CapCut. The MCP checks the exported file against the project.
+**Done when:** `app check_export` finds the newest export and flags wrong length, wrong frame shape, silent audio and stale exports, with a preview image.
 
 ### Phase 4 — the A–Z coverage test
 One test per row of section 2, run against the installed CapCut, with a coverage report: works / works with Pro / not possible (why).
@@ -207,7 +207,7 @@ One test per row of section 2, run against the installed CapCut, with a coverage
 ## 5. Risks, stated up front
 - **CapCut updates** can change the file format or the UI. Learn mode and the Phase 4 test suite detect this, and fixes are small.
 - **AI features and Pro items** need CapCut's servers, an internet connection, a signed-in account, and Pro for ✱ items at export.
-- **CapCut's terms** may restrict automating the app. This is for your own use on your own PC; I haven't reviewed the terms yet, and will before Phase 3.
+- **CapCut's terms** (reviewed 2026-12-15) bar automated scripts that interact with the app, so the MCP never drives CapCut's window. Editing your own project files isn't clearly addressed by the terms.
 - **One project at a time** is open in CapCut. The MCP closes and reopens it as needed and never writes while CapCut has it open.
 
 ## 6. Decisions for you
@@ -279,3 +279,25 @@ Things learned:
 - The engine's `Script_file.get_track` compares a track type with a class, so it never matches. The MCP always passes the track name.
 
 Next, Phase 3: app control (export from the MCP, opening and closing projects in CapCut, CapCut's AI features) and learning more items in bulk.
+
+## 10. Phase 3 results (2026-12-15): files only, no app control
+
+**Why the change:** CapCut's Terms of Service (updated April 15, 2026, section 6) prohibit using "automated scripts or other technologies" to "interact with the Services", and the Services include the desktop app. Scripted clicks or keystrokes in CapCut would fall under that. You chose to export yourself and to skip CapCut's AI features.
+
+**What the MCP does now:**
+- `app status`: whether CapCut is running and which project is open. Edits need the project closed.
+- `app exports`: the export files for a project, newest first. It looks in `%LOCALAPPDATA%\CapCut\Videos`, or in `folder=` or the `CAPCUT_EXPORT_DIR` variable. CapCut doesn't record where you saved.
+- `app check_export`: reads the newest export with ffprobe and compares it with the project. It reports:
+  - the length (within 2 frames)
+  - the frame shape (same ratio at another resolution is fine)
+  - audio present and not silent when the project has audio
+  - whether the export predates the latest MCP edit
+  - an export that is still being written
+  - a preview image of evenly spaced, time-labelled frames that the AI can look at
+- The server's instructions tell every AI client this workflow, and never to ask you to press Share.
+
+**Tested:** `tests/test_phase3.py` (fake exports rendered by ffmpeg) and the two real CapCut exports. Both report `ok`.
+
+Removed from scope: the `ai` tool, launching, opening and closing projects in CapCut, and export settings. The screen-reading library installed for app control was uninstalled.
+
+Next, Phase 4: a coverage report over section 2. For every feature it records: done by the MCP / done by you in CapCut / learnable / not possible.

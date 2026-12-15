@@ -1,2 +1,0 @@
-[console_scripts]
-capcut-mcp = capcut_mcp.server:main

@@ -9,3 +9,4 @@ research/slice_written.json
 research/phase1_written.json
 _scratch_copy/
 research/phase2_written.json
+*.egg-info/

@@ -101,6 +101,9 @@ def check(project: str, folder: str | None = None, file: str | None = None, fram
         path = Path(file)
         if not path.exists():
             raise CapCutError(f"No file at {file}.")
+        if path.is_dir() or path.suffix.lower() not in {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".gif"}:
+            raise CapCutError(f"'{path.name}' is not a video file. Give the exported .mp4/.mov, or leave file out "
+                              "to find the newest export.")
     else:
         hits = find(proj.name, folder)
         if not hits:

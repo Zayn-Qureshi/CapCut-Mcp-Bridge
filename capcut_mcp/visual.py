@@ -290,6 +290,8 @@ def effect(content, name, clip=None, start=None, duration=None, track=None, para
 
 
 def filter(content, name, clip=None, start=None, duration=None, track=None, intensity=100) -> dict:
+    if not 0 <= float(intensity) <= 100:
+        raise CapCutError("intensity must be between 0 and 100.")
     it = _learned("filter", name)
     if it:
         value = float(intensity) / 100
@@ -380,6 +382,11 @@ def keyframe(content, clip, property, time, value) -> dict:
     if kind == "audio" and property != "volume":
         raise CapCutError("Audio clips can only keyframe volume.")
     t = to_us(time)
+    if t is None:
+        raise CapCutError("time is required (seconds from the clip start).")
+    lim = {"opacity": (0, 1), "volume": (0, 10), "scale": (0.01, 50), "scale_x": (0.01, 50), "scale_y": (0.01, 50)}
+    if property in lim and not lim[property][0] <= float(value) <= lim[property][1]:
+        raise CapCutError(f"{property} must be between {lim[property][0]} and {lim[property][1]}.")
     if not 0 <= t <= seg["target_timerange"]["duration"]:
         raise CapCutError(f"time must be within the clip (0-{fmt(seg['target_timerange']['duration'])}s).")
     # CapCut reads time_offset in the media's own time (source in-point + offset), not from the clip start:

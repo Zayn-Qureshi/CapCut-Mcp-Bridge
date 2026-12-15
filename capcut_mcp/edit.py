@@ -6,7 +6,7 @@ import json
 import uuid
 
 from .project import CapCutError
-from .timeline import (US, find_segment, fmt, material_index, snap_len, snap_start, to_us, track_label,
+from .timeline import (US, need, find_segment, fmt, material_index, snap_len, snap_start, to_us, track_label,
                        check_free, pick_track, probe, tracks_of, add_media)
 
 MEDIA_KINDS = ("videos", "audios")
@@ -112,6 +112,7 @@ def trim(content, clip, head=0, tail=0, ripple=False) -> dict:
     """Cut `head` seconds off the start and `tail` seconds off the end of a clip (timeline seconds)."""
     track, seg = find_segment(content, clip)
     st, d = _tr(seg)
+    need((to_us(head) or 0) >= 0 and (to_us(tail) or 0) >= 0, "head and tail are amounts to cut off; they can't be negative.")
     h, tl = snap_len(content, to_us(head) or 0) if head else 0, snap_len(content, to_us(tail) or 0) if tail else 0
     if h + tl >= d:
         raise CapCutError(f"Trimming {fmt(h+tl)}s would remove the whole {fmt(d)}s clip; use delete.")
@@ -130,6 +131,7 @@ def extend(content, clip, head=0, tail=0) -> dict:
     track, seg = find_segment(content, clip)
     st, d = _tr(seg)
     h, tl = to_us(head) or 0, to_us(tail) or 0
+    need(h >= 0 and tl >= 0, "head and tail are amounts to reveal; they can't be negative.")
     sp = float(seg.get("speed") or 1.0)
     src = seg.get("source_timerange")
     kind, mats = _kind(content, seg), material_index(content)
@@ -216,6 +218,15 @@ def set_props(content, clip, *, speed=None, volume=None, x=None, y=None, scale=N
               keep_length=False) -> dict:
     track, seg = find_segment(content, clip)
     changed = []
+    need(speed is None or 0.1 <= float(speed) <= 100, "speed must be between 0.1 and 100.")
+    if speed is not None:
+        mat = material_index(content).get(seg.get("material_id"), (None, {}))
+        need(mat[0] in MEDIA_KINDS and (mat[1] or {}).get("type") != "photo",
+             "Images and text have no playback speed; change their length with extend or trim instead.")
+    need(volume is None or 0 <= float(volume) <= 10, "volume must be between 0 (silent) and 10 (1 = normal).")
+    need(opacity is None or 0 <= float(opacity) <= 1, "opacity must be between 0 (invisible) and 1.")
+    for nm, v in (("scale", scale), ("scale_x", scale_x), ("scale_y", scale_y)):
+        need(v is None or 0 < float(v) <= 50, f"{nm} must be more than 0 (1 = normal size) and at most 50.")
     if speed is not None:
         old = float(seg.get("speed") or 1.0)
         _set_speed(content, seg, float(speed))
@@ -263,6 +274,7 @@ def fade(content, clip, fade_in=0, fade_out=0) -> dict:
     if _kind(content, seg) not in MEDIA_KINDS:
         raise CapCutError("Fades apply to audio or video clips. For text/visual fades use an animation.")
     fi, fo = to_us(fade_in) or 0, to_us(fade_out) or 0
+    need(fi >= 0 and fo >= 0, "fade lengths can't be negative.")
     if fi + fo > seg["target_timerange"]["duration"]:
         raise CapCutError("fade_in + fade_out is longer than the clip.")
     m = _extra(content, seg, "audio_fade")

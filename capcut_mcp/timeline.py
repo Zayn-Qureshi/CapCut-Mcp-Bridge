@@ -26,19 +26,33 @@ AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"}
 
 # ---------------- time helpers ----------------
 def to_us(t) -> int | None:
-    """Seconds (1.5), 'hh:mm:ss.ms', 'mm:ss' or '1.5s' -> microseconds."""
+    """Seconds (1.5 or '1,5'), 'hh:mm:ss.ms', 'mm:ss' or '1.5s' -> microseconds."""
     if t is None or t == "":
         return None
+    bad = CapCutError(f"Can't read the time {t!r}. Use seconds (1.5), 'mm:ss.ms' or 'hh:mm:ss.ms'.")
+    if isinstance(t, bool):
+        raise bad
     if isinstance(t, (int, float)):
+        if t != t or abs(t) == float("inf"):
+            raise bad
         return int(round(float(t) * US))
-    s = str(t).strip().lower().rstrip("s")
-    if ":" in s:
-        parts = [float(p) for p in s.split(":")]
-        sec = 0.0
-        for p in parts:
-            sec = sec * 60 + p
-        return int(round(sec * US))
-    return int(round(float(s) * US))
+    s = str(t).strip().lower().replace(",", ".")
+    s = s[:-3] if s.endswith("sec") else s.rstrip("s")
+    try:
+        if ":" in s:
+            sec = 0.0
+            for part in s.split(":"):
+                sec = sec * 60 + float(part)
+            return int(round(sec * US))
+        return int(round(float(s) * US))
+    except ValueError:
+        raise bad from None
+
+
+def need(cond: bool, msg: str) -> None:
+    """Reject a bad input with a message the user can act on."""
+    if not cond:
+        raise CapCutError(msg)
 
 
 def fmt(us: int) -> float:
@@ -65,8 +79,14 @@ def snap_len(content: dict, us: int) -> int:
 # ---------------- media probing ----------------
 def probe(path: str) -> dict:
     p = Path(path)
+    if not p.is_absolute():
+        raise CapCutError(f"Give the full path of the file (like C:\\Videos\\clip.mp4), not '{path}'.")
     if not p.exists():
         raise CapCutError(f"File not found: {path}")
+    if p.is_dir():
+        raise CapCutError(f"'{path}' is a folder. Give a video, image or audio file inside it.")
+    if p.stat().st_size == 0:
+        raise CapCutError(f"'{p.name}' is empty (0 bytes). It may still be downloading or copying.")
     ext = p.suffix.lower()
     if ext in IMAGE_EXT:
         try:
@@ -83,7 +103,10 @@ def probe(path: str) -> dict:
                           "format=duration:stream=codec_type,width,height,duration:stream_tags=rotate",
                           "-of", "json", str(p)], capture_output=True, text=True, timeout=60)
     if out.returncode != 0:
-        raise CapCutError(f"Could not read media '{p.name}': {out.stderr.strip()[:200]}")
+        why = out.stderr.strip().splitlines()[-1] if out.stderr.strip() else ""
+        why = why.split(": ", 1)[-1] if str(p) in why or "@" in why else why
+        raise CapCutError(f"'{p.name}' isn't a readable video, image or audio file (it may be damaged, still "
+                          f"downloading, or not media at all). ffprobe says: {why[:120]}")
     data = json.loads(out.stdout or "{}")
     streams = data.get("streams", [])
     v = next((s for s in streams if s.get("codec_type") == "video"), None)
@@ -248,15 +271,23 @@ def new_track(content: dict, ttype: str, name: str = "") -> dict:
 def pick_track(content: dict, ttype: str, track) -> dict:
     """track: None/0 -> first track of that type (created if missing); int n -> nth; 'new' -> new track."""
     same = tracks_of(content, ttype)
+    if isinstance(track, bool):
+        raise CapCutError("track must be a number, a label like 'v1', or 'new'.")
     if track in (None, "", 0, "0") and same:
         return same[0]
     if track in (None, "", 0, "0") or str(track).lower() == "new":
         return new_track(content, ttype)
-    label = str(track)
+    label = str(track).strip().lower()
     if label[:1].isalpha():
+        if label[0] != TRACK_PREFIX.get(ttype, label[0]):
+            raise CapCutError(f"Track '{track}' is not a {ttype} track; {ttype} tracks are "
+                              f"{TRACK_PREFIX.get(ttype, '?')}0, {TRACK_PREFIX.get(ttype, '?')}1, ... or 'new'.")
         label = label[1:]
     try:
-        return same[int(label)]
+        n = int(label)
+        if n < 0:
+            raise IndexError
+        return same[n]
     except (ValueError, IndexError):
         raise CapCutError(f"No {ttype} track {track}. There are {len(same)}; use track='new' for another one.")
 
@@ -282,21 +313,27 @@ def add_media(content: dict, path: str, *, start=None, track=None, source_in=Non
     kind = info["kind"]
     ttype = "audio" if kind == "audio" else "video"
     trk = pick_track(content, ttype, track)
-    speed = float(speed or 1.0)
-    if not 0.1 <= speed <= 100:
-        raise CapCutError("speed must be between 0.1 and 100.")
+    speed = 1.0 if speed is None else float(speed)
+    need(0.1 <= speed <= 100, "speed must be between 0.1 and 100.")
+    need(volume is None or 0 <= float(volume) <= 10, "volume must be between 0 (silent) and 10 (1 = normal).")
+    volume = 1.0 if volume is None else volume
     st = to_us(start)
+    need(st is None or st >= 0, "start can't be negative.")
     append = st is None
     st = track_end(trk) if st is None else st
 
     if kind == "image":
-        dur = to_us(duration) or 5 * US
+        dur = to_us(duration)
+        need(dur is None or dur > 0, "duration must be more than 0 seconds.")
+        dur = dur or 5 * US
         src = None
         st, dur = (st if append else snap_start(content, st)), snap_len(content, dur)
     else:
         total = int(info["duration"] * US)
         s_in = to_us(source_in) or 0
         s_out = to_us(source_out)
+        need(s_in >= 0 and (s_out is None or s_out >= 0), "source_in and source_out can't be negative.")
+        need(duration is None or to_us(duration) > 0, "duration must be more than 0 seconds.")
         if s_out is None:
             s_out = s_in + int(to_us(duration) * speed) if duration is not None else total
         s_out = min(s_out, total)
@@ -331,12 +368,18 @@ def add_media(content: dict, path: str, *, start=None, track=None, source_in=Non
             "start": fmt(st), "end": fmt(st + dur)}
 
 
+NAMED_COLOURS = {"white": "FFFFFF", "black": "000000", "red": "FF0000", "green": "00C853", "blue": "2962FF",
+                 "yellow": "FFEB3B", "orange": "FF9800", "purple": "9C27B0", "pink": "FF4081", "gray": "9E9E9E",
+                 "grey": "9E9E9E", "cyan": "00E5FF"}
+
+
 def hex_to_rgb(color: str) -> tuple[float, float, float]:
-    c = color.strip().lstrip("#")
+    c = str(color).strip().lower()
+    c = NAMED_COLOURS.get(c, c).lstrip("#").lower()
     if len(c) == 3:
         c = "".join(ch * 2 for ch in c)
-    if len(c) != 6:
-        raise CapCutError(f"Colour '{color}' must be #RRGGBB.")
+    if len(c) != 6 or any(ch not in "0123456789abcdef" for ch in c):
+        raise CapCutError(f"Colour {color!r} must look like #FF0000 (or a basic name: {', '.join(list(NAMED_COLOURS)[:8])}).")
     return tuple(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
@@ -346,13 +389,19 @@ def add_text(content: dict, text: str, *, start=None, duration=3, track=None, si
              outline_width: float = 40.0, background_color: str | None = None, background_alpha: float = 1.0,
              shadow: bool = False, font: str | None = None, letter_spacing: int = 0,
              line_spacing: int = 0) -> dict:
-    if not text:
+    if not text or not str(text).strip():
         raise CapCutError("text is empty.")
+    need(0 < float(size) <= 300, "size must be between 0 and 300 (8 is normal, 12-15 is a big title).")
+    need(int(align) in (0, 1, 2), "align must be 0 (left), 1 (centre) or 2 (right).")
+    need(0 <= float(alpha) <= 1 and 0 <= float(background_alpha) <= 1, "alpha values must be between 0 and 1.")
     trk = pick_track(content, "text", track)
     st = to_us(start)
+    need(st is None or st >= 0, "start can't be negative.")
     append = st is None
     st = track_end(trk) if st is None else st
-    dur = to_us(duration) or 3 * US
+    dur = to_us(duration)
+    need(dur is None or dur > 0, "duration must be more than 0 seconds.")
+    dur = dur or 3 * US
     st, dur = (st if append else snap_start(content, st)), snap_len(content, dur)
     check_free(trk, st, dur)
     style = eng.Text_style(size=float(size), bold=bool(bold), italic=bool(italic), underline=bool(underline),
@@ -362,7 +411,9 @@ def add_text(content: dict, text: str, *, start=None, duration=3, track=None, si
     if outline_color:
         kw["border"] = eng.Text_border(color=hex_to_rgb(outline_color), width=float(outline_width))
     if background_color:
-        kw["background"] = eng.Text_background(color=background_color, alpha=float(background_alpha))
+        r, g, b = hex_to_rgb(background_color)  # validates, and lets names like 'black' work here too
+        kw["background"] = eng.Text_background(color="#%02X%02X%02X" % (round(r * 255), round(g * 255), round(b * 255)),
+                                               alpha=float(background_alpha))
     if shadow:
         kw["shadow"] = eng.Text_shadow(has_shadow=True)
     if font:

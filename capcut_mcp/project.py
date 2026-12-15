@@ -6,8 +6,12 @@ copy first and mirrors it to the root, .bak and template files.
 """
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
+import os
 import shutil
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -35,7 +39,7 @@ def _read_json(p: Path):
 def _write_json(p: Path, data, compact: bool = True) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":") if compact else None)
-    tmp = p.with_suffix(p.suffix + ".mcp-tmp")
+    tmp = p.with_suffix(p.suffix + f".{os.getpid()}-{threading.get_ident()}.mcp-tmp")  # unique per writer
     tmp.write_text(text, encoding="utf-8")
     for attempt in range(8):  # CapCut's home page briefly holds new project files open while it indexes them
         try:
@@ -45,6 +49,32 @@ def _write_json(p: Path, data, compact: bool = True) -> None:
             if attempt == 7:
                 raise
             time.sleep(0.25 * (attempt + 1))
+
+
+WINDOWS_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def check_name(name, creating: bool = False) -> str:
+    """A project name must be one plain folder name inside the drafts folder."""
+    if not isinstance(name, str) or not name.strip():
+        raise CapCutError("Project name is empty.")
+    if any(c in name for c in '<>:"/\\|?*') or name in (".", "..") or any(ord(c) < 32 for c in name):
+        raise CapCutError("Project name must be a plain name without < > : \" / \\ | ? * (no folders or paths).")
+    if creating:
+        if name.split(".")[0].strip().lower() in WINDOWS_RESERVED:
+            raise CapCutError(f"'{name}' is a name Windows reserves for devices. Pick another name.")
+        if name != name.strip() or name.endswith("."):
+            raise CapCutError("Project name can't start or end with a space, or end with a dot (Windows drops them).")
+        if len(name) > 100:
+            raise CapCutError("Project name is too long; keep it under 100 characters.")
+    return name
+
+
+def _missing(name: str) -> CapCutError:
+    names = [p.name for p in list_projects()]
+    shown = ", ".join(names[:15]) + (f" and {len(names) - 15} more" if len(names) > 15 else "")
+    return CapCutError(f"No CapCut project named '{name}'. Projects: {shown or 'none'}. "
+                       "project(action='list') shows them all.")
 
 
 RATIOS = {
@@ -62,12 +92,13 @@ class Project:
     # ---------- lookup ----------
     @classmethod
     def open(cls, name: str) -> "Project":
+        check_name(name)
         root = config.drafts_root()
         folder = root / name
-        if not folder.exists():
-            names = [p.name for p in list_projects()]
-            raise CapCutError(f"No CapCut project named '{name}'. Projects: {', '.join(names) or 'none'}")
-        return cls(folder)
+        if not folder.is_dir() or folder.resolve().parent != root.resolve():
+            raise _missing(name)
+        real = next((p for p in root.iterdir() if p.name.lower() == name.lower()), folder)  # Windows ignores case
+        return cls(real)
 
     @property
     def name(self) -> str:
@@ -106,8 +137,34 @@ class Project:
         if self.is_open_in_capcut:
             raise CapCutError(
                 f"'{self.name}' is open in CapCut, and CapCut would overwrite changes. "
-                "In CapCut choose Menu > Back to home page (or close the project), then retry. "
-                "Tip: app(action='close_project') does this for you.")
+                "In CapCut choose Menu > Back to home page (or close the project), then retry.")
+
+    @contextlib.contextmanager
+    def edit_lock(self, wait_s: float = 20.0):
+        """One edit at a time per project, across processes (two Claude windows, Claude + an app)."""
+        d = config.DATA_DIR / "locks"
+        d.mkdir(parents=True, exist_ok=True)
+        lock = d / (hashlib.sha1(str(self.folder.resolve()).lower().encode()).hexdigest()[:16] + ".lock")
+        deadline = time.time() + wait_s
+        while True:
+            try:
+                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, f"{os.getpid()}".encode()); os.close(fd)
+                break
+            except FileExistsError:
+                try:
+                    if time.time() - lock.stat().st_mtime > 120:  # left behind by a crashed edit
+                        lock.unlink(missing_ok=True)
+                        continue
+                except OSError:
+                    pass
+                if time.time() > deadline:
+                    raise CapCutError(f"Another edit of '{self.name}' is still running. Try again in a moment.")
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            lock.unlink(missing_ok=True)
 
     def save(self, content: dict, reason: str = "") -> dict:
         """Snapshot the current state, then write the new content to every copy CapCut uses."""
@@ -118,15 +175,23 @@ class Project:
         content["duration"] = compute_duration(content)
         content["update_time"] = _now_us()
         tl = self.timeline_dir
-        for target in (tl / "draft_content.json", tl / "draft_content.json.bak", tl / "template-2.tmp",
-                       self.folder / "draft_content.json", self.folder / "draft_content.json.bak",
-                       self.folder / "template-2.tmp"):
-            _write_json(target, content)
-        meta_p = self.folder / "draft_meta_info.json"
-        meta = _read_json(meta_p)
-        meta["tm_duration"] = content["duration"]
-        meta["tm_draft_modified"] = _now_us()
-        _write_json(meta_p, meta)
+        try:
+            for target in (tl / "draft_content.json", tl / "draft_content.json.bak", tl / "template-2.tmp",
+                           self.folder / "draft_content.json", self.folder / "draft_content.json.bak",
+                           self.folder / "template-2.tmp"):
+                _write_json(target, content)
+            meta_p = self.folder / "draft_meta_info.json"
+            meta = _read_json(meta_p)
+            meta["tm_duration"] = content["duration"]
+            meta["tm_draft_modified"] = _now_us()
+            _write_json(meta_p, meta)
+        except PermissionError as e:
+            raise CapCutError(
+                f"Windows won't let the MCP write '{self.name}' ({Path(e.filename or '').name or 'a project file'} is "
+                "read-only or locked). Check the folder isn't read-only, or paused/locked by OneDrive or antivirus; "
+                f"project(action='undo') restores the last good state if needed.") from None
+        except OSError as e:
+            raise CapCutError(f"Could not save '{self.name}': {e.strerror or e}. Is the disk full or unplugged?") from None
         return {"duration_s": round(content["duration"] / 1e6, 3)}
 
     # ---------- snapshots / undo ----------
@@ -206,8 +271,16 @@ def list_projects() -> list[Path]:
 
 def create_project(name: str, width: int, height: int, fps: float = 30.0) -> Project:
     root = config.drafts_root()
-    if not name or any(c in name for c in '<>:"/\\|?*'):
-        raise CapCutError("Project name must not be empty or contain < > : \" / \\ | ? *")
+    check_name(name, creating=True)
+    if not root.is_dir():
+        raise CapCutError(f"CapCut's projects folder was not found ({root}). Install CapCut and open it once, "
+                          "or set CAPCUT_DRAFTS_DIR to your drafts folder (CapCut: Settings > Projects > location).")
+    if not (16 <= int(width) <= 8192 and 16 <= int(height) <= 8192):
+        raise CapCutError("width and height must be between 16 and 8192 pixels.")
+    if not 1 <= float(fps) <= 120:
+        raise CapCutError("fps must be between 1 and 120 (24, 25, 30 and 60 are common).")
+    if any(p.name.lower() == name.lower() for p in root.iterdir()):
+        raise CapCutError(f"A CapCut project named '{name}' already exists. Pick another name or open it.")
     dest = root / name
     if dest.exists():
         raise CapCutError(f"A CapCut project named '{name}' already exists. Pick another name or open it.")

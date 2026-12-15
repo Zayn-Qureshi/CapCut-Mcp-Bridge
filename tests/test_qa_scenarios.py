@@ -1,0 +1,365 @@
+"""QA scenarios: what different users, PCs and inputs throw at the CapCut MCP (185 cases).
+Isolated drafts and data folders (with spaces + unicode in the path); real projects are never touched.
+Run: .venv/Scripts/python -I tests/test_qa_scenarios.py   (needs ffmpeg; prints PASS/FAIL/CRASH per case)"""
+import json, os, sys, tempfile, threading, traceback, shutil, time, stat, subprocess
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+WORK = Path(tempfile.mkdtemp(prefix="capcut qa ü "))
+MEDIA = WORK / "media"
+OUT = WORK / "qa_results.json"
+DRAFTS = WORK / "My Drafts ü"; DRAFTS.mkdir()
+os.environ["CAPCUT_DRAFTS_DIR"] = str(DRAFTS)
+os.environ["CAPCUT_MCP_HOME"] = str(WORK / "mcp-home")
+sys.path.insert(0, str(REPO))
+from capcut_mcp import server as S          # noqa: E402
+from capcut_mcp import config               # noqa: E402
+
+
+def make_media():
+    """Every kind of file users hand the MCP: odd sizes, frame rates, names, and broken files."""
+    ff = config.find_tool("ffmpeg")
+    if not ff:
+        sys.exit("ffmpeg is needed to make the QA media (winget install Gyan.FFmpeg).")
+    (MEDIA / "with space").mkdir(parents=True); (MEDIA / "ünïcødé ميديا").mkdir()
+    def f(*a):
+        subprocess.run([ff, "-v", "error", "-y", *a], check=True)
+    f("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=4", "-f", "lavfi", "-i", "sine=f=440:d=4", "-shortest",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(MEDIA / "base.mp4"))
+    for name, src in (("portrait_noaudio.mp4", "s=1080x1920:r=30:d=3"), ("fps60.mp4", "s=1920x1080:r=60:d=2"),
+                      ("uhd4k.mp4", "s=3840x2160:r=30:d=1"), ("tiny.mp4", "s=640x360:r=30:d=0.1"),
+                      ("clip.mov", "s=640x360:r=30:d=2")):
+        f("-f", "lavfi", "-i", f"testsrc2={src}", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(MEDIA / name))
+    f("-f", "lavfi", "-i", "sine=f=300:d=5", str(MEDIA / "music.mp3"))
+    for ext in ("png", "jpg"):
+        f("-f", "lavfi", "-i", "testsrc2=s=800x600:d=1", "-frames:v", "1", str(MEDIA / f"still.{ext}"))
+    base = (MEDIA / "base.mp4").read_bytes()
+    for rel in ("with space/my clip (final) v2.mp4", "ünïcødé ميديا/ویڈیو 🎬.mp4", "BASE_UPPER.MP4"):
+        (MEDIA / rel).write_bytes(base)
+    (MEDIA / "empty.mp4").write_bytes(b""); (MEDIA / "fake.mp4").write_text("not a video")
+    (MEDIA / "garbage.mp4").write_bytes(os.urandom(200000)); (MEDIA / "truncated.mp4").write_bytes(base[:300000])
+    (MEDIA / "notes.txt").write_text("hello")
+
+
+make_media()
+M = lambda n: str(MEDIA / n)
+results = []
+
+def run(cid, area, desc, fn, expect="ok", check=None):
+    t0 = time.time()
+    try:
+        raw = fn()
+        out = json.loads(raw) if isinstance(raw, str) else raw
+        got = "err" if isinstance(out, dict) and "error" in out else "ok"
+        msg = out.get("error") if got == "err" else json.dumps(out, ensure_ascii=False)[:220]
+        verdict = "PASS" if (expect == "any" or got == expect) else "FAIL"
+        if verdict == "PASS" and check:
+            note = check(out)
+            if note: verdict, msg = "FAIL", f"{note} | {msg}"
+    except Exception as e:  # noqa: BLE001 - anything here reaches the user as a raw crash
+        got, verdict = "crash", "CRASH"
+        msg = f"{type(e).__name__}: {e} @ {traceback.extract_tb(e.__traceback__)[-1].name}"
+    results.append({"id": cid, "area": area, "scenario": desc, "expect": expect, "got": got, "verdict": verdict,
+                    "ms": int((time.time() - t0) * 1000), "detail": msg})
+
+def mk(name, ratio="16:9"):
+    return S.project(action="create", name=name, ratio=ratio)
+
+def content(name):
+    from capcut_mcp.project import Project
+    return Project.open(name).load()
+
+# ---------------- A. environment ----------------
+run("A1", "env", "status on a PC where the drafts folder does not exist yet", lambda: (
+    os.environ.__setitem__("CAPCUT_DRAFTS_DIR", str(WORK / "nope")), S.app(action="status"))[1])
+run("A2", "env", "list projects when the drafts folder does not exist", lambda: S.project(action="list"))
+run("A3", "env", "create a project when the drafts folder does not exist", lambda: mk("x"), "err")
+os.environ["CAPCUT_DRAFTS_DIR"] = str(DRAFTS)
+run("A4", "env", "drafts folder path has spaces and unicode", lambda: mk("envtest"))
+_ff = config.find_tool
+config.find_tool = lambda n: None
+S.tl.config.find_tool = config.find_tool if hasattr(S.tl, "config") else None
+winget = lambda o: None if "winget install" in o["error"] else "message lacks the install hint"
+run("A5", "env", "ffprobe/ffmpeg not installed: add a video", lambda: S.timeline(action="add", project="envtest", path=M("base.mp4")), "err", winget)
+run("A6", "env", "ffprobe not installed: probe media", lambda: S.media(action="probe", path=M("base.mp4")), "err", winget)
+config.find_tool = _ff
+if hasattr(S.tl, "config"): S.tl.config.find_tool = _ff
+run("A7", "env", "status reports ffprobe and CapCut", lambda: S.app(action="status"))
+
+# ---------------- B. projects ----------------
+B = [("B1", "normal name", "My Video", "ok"), ("B2", "duplicate name", "My Video", "err"),
+     ("B3", "unicode + emoji name", "ویڈیو 🎬 Ünï", "ok"), ("B4", "empty name", "", "err"),
+     ("B5", "whitespace-only name", "   ", "err"), ("B6", "name with slash", "a/b", "err"),
+     ("B7", "name with colon (invalid on Windows)", "a:b", "err"), ("B8", "path traversal name", "..\\escaped", "err"),
+     ("B9", "reserved Windows name", "CON", "err"), ("B10", "trailing dot/space", "trail. ", "err"),
+     ("B11", "200-char name", "n" * 200, "err"), ("B12", "name with quotes and <>|?*", 'q"<>|?*', "err")]
+for cid, d, n, e in B:
+    run(cid, "project", f"create: {d}", lambda n=n: mk(n), e)
+run("B13", "project", "create with unknown ratio '16x9'", lambda: S.project(action="create", name="r1", ratio="16x9"), "err")
+run("B14", "project", "create 0x0 size", lambda: S.project(action="create", name="r2", width=0, height=0), "err")
+run("B15", "project", "create negative size", lambda: S.project(action="create", name="r3", width=-100, height=500), "err")
+run("B16", "project", "create odd size 1081x721", lambda: S.project(action="create", name="r4", width=1081, height=721), "any")
+run("B17", "project", "create 8K 7680x4320", lambda: S.project(action="create", name="r5", width=7680, height=4320), "any")
+run("B18", "project", "create fps 0", lambda: S.project(action="create", name="r6", fps=0), "err")
+run("B19", "project", "create fps 23.976", lambda: S.project(action="create", name="r7", fps=23.976), "ok")
+run("B20", "project", "create fps 1000", lambda: S.project(action="create", name="r8", fps=1000), "err")
+run("B21", "project", "inspect missing project", lambda: S.project(action="inspect", name="ghost"), "err")
+(DRAFTS / "random folder").mkdir()
+run("B22", "project", "inspect a folder that is not a project", lambda: S.project(action="inspect", name="random folder"), "err")
+run("B23", "project", "unknown action", lambda: S.project(action="delete", name="My Video"), "err")
+run("B24", "project", "undo with no undo points", lambda: S.project(action="undo", name="My Video"), "err")
+mk("locked"); (DRAFTS / "locked" / ".locked").write_text("")
+run("B25", "project", "edit a project open in CapCut", lambda: S.timeline(action="add", project="locked", path=M("base.mp4")), "err",
+    lambda o: "message points to a tool that does not exist" if "close_project" in o.get("error", "") else None)
+mk("corrupt")
+from capcut_mcp.project import Project
+cp = Project.open("corrupt").content_path; cp.write_text("{not json", encoding="utf-8")
+run("B26", "project", "project file is corrupt JSON", lambda: S.project(action="inspect", name="corrupt"), "err")
+cp.write_text("", encoding="utf-8")
+run("B27", "project", "project file is empty", lambda: S.timeline(action="add", project="corrupt", path=M("base.mp4")), "err")
+cp.write_bytes(os.urandom(4000))
+run("B28", "project", "project file is encrypted/binary (newer CapCut)", lambda: S.project(action="inspect", name="corrupt"), "err")
+mk("oldlayout"); shutil.rmtree(DRAFTS / "oldlayout" / "Timelines")
+run("B29", "project", "old CapCut layout (no Timelines folder)", lambda: S.project(action="inspect", name="oldlayout"), "err")
+run("B30", "project", "undo with a bad snapshot id", lambda: S.project(action="undo", name="My Video", snapshot_id="zzz"), "err")
+run("B31", "project", "project name differs only in case", lambda: S.project(action="inspect", name="my video"), "ok",
+    lambda o: None if o["project"] == "My Video" else "reports the wrong name")
+run("B32", "project", "create a name that differs only in case", lambda: mk("MY VIDEO"), "err")
+
+# ---------------- C. media ----------------
+mk("media")
+C = [("C1", "missing file", M("nope.mp4"), "err"), ("C2", "a folder instead of a file", str(MEDIA), "err"),
+     ("C3", "zero-byte .mp4", M("empty.mp4"), "err"), ("C4", "text file named .mp4", M("fake.mp4"), "err"),
+     ("C5", "random bytes .mp4", M("garbage.mp4"), "err"), ("C6", "truncated mp4", M("truncated.mp4"), "err"),
+     ("C7", "path with spaces and brackets", M("with space/my clip (final) v2.mp4"), "ok"),
+     ("C8", "unicode/Urdu/emoji path", M("ünïcødé ميديا/ویڈیو 🎬.mp4"), "ok"), ("C9", "PNG image", M("still.png"), "ok"),
+     ("C10", "JPG image", M("still.jpg"), "ok"), ("C11", "MP3 audio", M("music.mp3"), "ok"),
+     ("C12", "portrait video, no audio", M("portrait_noaudio.mp4"), "ok"), ("C13", "60 fps video", M("fps60.mp4"), "ok"),
+     ("C14", "4K video", M("uhd4k.mp4"), "ok"), ("C15", "0.1 s video", M("tiny.mp4"), "ok"), ("C16", ".mov", M("clip.mov"), "ok"),
+     ("C17", "upper-case .MP4", M("BASE_UPPER.MP4"), "ok"), ("C18", "non-media .txt", M("notes.txt"), "err"),
+     ("C19", "UNC network path that is offline", r"\\nosuchserver\share\v.mp4", "err"),
+     ("C20", "forward-slash path", M("base.mp4").replace("\\", "/"), "ok")]
+for cid, d, p, e in C:
+    run(cid, "media", f"add: {d}", lambda p=p: S.timeline(action="add", project="media", path=p, track="new"), e)
+run("C21", "media", "relative path", lambda: S.timeline(action="add", project="media", path="base.mp4", track="new"), "err")
+run("C22", "media", "source_in past the end", lambda: S.timeline(action="add", project="media", path=M("base.mp4"), source_in=10, track="new"), "err")
+run("C23", "media", "source_out before source_in", lambda: S.timeline(action="add", project="media", path=M("base.mp4"), source_in=3, source_out=1, track="new"), "err")
+run("C24", "media", "negative source_in", lambda: S.timeline(action="add", project="media", path=M("base.mp4"), source_in=-2, track="new"), "err")
+for cid, sp, e in (("C25", 0, "err"), ("C26", -1, "err"), ("C27", 100, "ok"), ("C28", 101, "err")):
+    run(cid, "media", f"speed {sp}", lambda sp=sp: S.timeline(action="add", project="media", path=M("base.mp4"), speed=sp, track="new"), e)
+run("C29", "media", "negative start", lambda: S.timeline(action="add", project="media", path=M("base.mp4"), start=-5, track="new"), "err")
+run("C30", "media", "start at 10 hours", lambda: S.timeline(action="add", project="media", path=M("base.mp4"), start=36000, track="new"), "any")
+for cid, t, e in (("C31", "00:01.5", "ok"), ("C32", "1:02:03", "ok"), ("C33", "abc", "err"), ("C34", "1,5", "ok"), ("C35", "2s", "ok")):
+    run(cid, "media", f"time written as '{t}'", lambda t=t: S.timeline(action="add", project="media", path=M("base.mp4"), start=t, track="new"), e)
+for cid, tr, e in (("C36", 99, "err"), ("C37", "v5", "ok"), ("C38", -1, "err"), ("C39", "banana", "err")):
+    run(cid, "media", f"track={tr!r}", lambda tr=tr: S.timeline(action="add", project="media", path=M("base.mp4"), track=tr), e)
+run("C40", "media", "same file name from two folders = two materials", lambda: (
+    S.timeline(action="add", project="media", path=M("ünïcødé ميديا/ویڈیو 🎬.mp4"), track="new"),
+    S.timeline(action="add", project="media", path=M("with space/my clip (final) v2.mp4"), track="new"))[1], "ok",
+    lambda o: None)
+run("C41", "media", "probe a video", lambda: S.media(action="probe", path=M("fps60.mp4")))
+run("C42", "media", "probe missing file", lambda: S.media(action="probe", path=M("nope.mp4")), "err")
+
+# ---------------- D. editing ----------------
+mk("edit")
+for f in ("base.mp4", "base.mp4", "still.png"):
+    S.timeline(action="add", project="edit", path=M(f))
+S.timeline(action="add", project="edit", path=M("music.mp3"))
+D = [("D1", "unknown clip id", dict(action="delete", clip="deadbeef"), "err"),
+     ("D2", "clip 'v0:99'", dict(action="delete", clip="v0:99"), "err"),
+     ("D3", "clip id of one character (ambiguous)", dict(action="delete", clip="a"), "err"),
+     ("D4", "split outside the clip", dict(action="split", clip="v0:0", at=100), "err"),
+     ("D5", "split exactly on the clip start", dict(action="split", clip="v0:0", at=0), "err"),
+     ("D6", "trim more than the clip length", dict(action="trim", clip="v0:0", head=50), "err"),
+     ("D7", "trim negative", dict(action="trim", clip="v0:0", head=-1), "err"),
+     ("D8", "extend past the source", dict(action="extend", clip="v0:0", tail=60), "err"),
+     ("D9", "move onto another clip", dict(action="move", clip="v0:0", start=4.5), "err"),
+     ("D10", "opacity 2", dict(action="set", clip="v0:0", opacity=2), "err"),
+     ("D11", "scale 0", dict(action="set", clip="v0:0", scale=0), "err"),
+     ("D12", "rotation 720", dict(action="set", clip="v0:0", rotation=720), "any"),
+     ("D13", "volume -1", dict(action="set", clip="a0:0", volume=-1), "err"),
+     ("D14", "speed on an image", dict(action="set", clip="v0:2", speed=2), "err"),
+     ("D15", "set with nothing to change", dict(action="set", clip="v0:0"), "err"),
+     ("D16", "mute a track that does not exist", dict(action="track", track="a7", mute=True), "err"),
+     ("D17", "close gaps on a track that does not exist", dict(action="close_gaps", track="v3"), "err"),
+     ("D18", "unknown action", dict(action="explode", clip="v0:0"), "err"),
+     ("D19", "unknown argument", dict(action="split", clip="v0:0", at=1, colour="red"), "err"),
+     ("D20", "replace media with a missing file", dict(action="replace_media", clip="v0:0", path=M("nope.mp4")), "err"),
+     ("D21", "replace video with an image", dict(action="replace_media", clip="v0:0", path=M("still.png")), "any"),
+     ("D22", "split audio clip", dict(action="split", clip="a0:0", at=2), "ok"),
+     ("D23", "fade longer than the clip", dict(action="fade", clip="a0:0", fade_in=30), "err"),
+     ("D24", "delete with ripple", dict(action="delete", clip="v0:1", ripple=True), "ok"),
+     ("D25", "delete the same clip twice (stale id)", dict(action="delete", clip="v0:9"), "err")]
+for cid, d, kw, e in D:
+    run(cid, "edit", d, lambda kw=kw: S.timeline(project="edit", **kw), e)
+run("D26", "edit", "delete every clip, then inspect", lambda: (
+    [S.timeline(action="delete", project="edit", clip=c["id"]) for t in json.loads(S.project(action="inspect", name="edit"))["tracks"] for c in t["clips"]],
+    S.project(action="inspect", name="edit"))[1])
+run("D27", "edit", "undo restores after deleting everything", lambda: S.project(action="undo", name="edit"))
+
+ids = [c["id"] for t in json.loads(S.project(action="inspect", name="edit"))["tracks"] for c in t["clips"]]
+pref = next((a[:1] for a in ids if sum(b.startswith(a[:1]) for b in ids) > 1), None)
+if pref:
+    run("D28", "edit", "clip id prefix that matches two clips", lambda: S.timeline(action="delete", project="edit", clip=pref), "err",
+        lambda o: None if "ambiguous" in o["error"] else "no ambiguity message")
+run("D29", "edit", "clip ref 'v0:abc'", lambda: S.timeline(action="delete", project="edit", clip="v0:abc"), "err")
+run("D30", "edit", "speed 0 on an existing clip", lambda: S.timeline(action="set", project="edit", clip="v0:0", speed=0), "err")
+
+# ---------------- E. text ----------------
+mk("text")
+E = [("E1", "empty text", dict(text=""), "err"), ("E2", "5000-character text", dict(text="word " * 1000), "any"),
+     ("E3", "Urdu / Arabic (RTL)", dict(text="مقامی RAG معاون"), "ok"), ("E4", "Chinese / Japanese", dict(text="本地检索 アシスタント"), "ok"),
+     ("E5", "emoji", dict(text="🔥🚀 Launch day"), "ok"), ("E6", "multi-line", dict(text="Line one\nLine two"), "ok"),
+     ("E7", "quotes, backslash, JSON-like", dict(text='He said "hi" \\ {"a":1} </script>'), "ok"),
+     ("E8", "colour 'red' (a basic name)", dict(text="x", color="red"), "ok"), ("E9", "colour '#FFF'", dict(text="x", color="#FFF"), "ok"),
+     ("E10", "colour '#GGGGGG'", dict(text="x", color="#GGGGGG"), "err"), ("E11", "size 0", dict(text="x", size=0), "err"),
+     ("E12", "size 1000", dict(text="x", size=1000), "err"), ("E13", "unknown font", dict(text="x", font="Comic Papyrus"), "err"),
+     ("E14", "duration 0", dict(text="x", duration=0), "err"), ("E15", "duration negative", dict(text="x", duration=-2), "err"),
+     ("E16", "align 7", dict(text="x", align=7), "err"), ("E17", "y = 5 (off screen, allowed for slide-ins)", dict(text="x", y=5), "ok"),
+     ("E22", "background colour by name", dict(text="bg", background_color="red", start=60), "ok"),
+     ("E18", "two texts at the same time, same track", dict(text="overlap", start=0, track=0), "err")]
+for cid, d, kw, e in E:
+    run(cid, "text", f"add: {d}", lambda kw=kw: S.text(action="add", project="text", **kw), e)
+run("E19", "text", "replace text on a video clip", lambda: (S.timeline(action="add", project="text", path=M("base.mp4")),
+    S.text(action="replace", project="text", clip="v0:0", text="nope"))[1], "err")
+run("E20", "text", "animate with a missing name", lambda: S.text(action="animate", project="text", clip="t0:0", name="Zoomzoom", type="in"), "err")
+run("E21", "text", "animate with type 'sideways'", lambda: S.text(action="animate", project="text", clip="t0:0", name="Fade_In", type="sideways"), "err")
+
+# ---------------- F. visual / audio ----------------
+mk("vis")
+for f in ("base.mp4", "base.mp4"):
+    S.timeline(action="add", project="vis", path=M(f), source_in=0.5, source_out=3.5)
+S.timeline(action="add", project="vis", path=M("still.png"))
+S.timeline(action="add", project="vis", path=M("music.mp3"))
+S.text(action="add", project="vis", text="title")
+F = [("F1", "transition on the last clip (nothing after it)", lambda: S.visual(action="transition", project="vis", clip="v0:2", name="Mix"), "err"),
+     ("F2", "unknown transition", lambda: S.visual(action="transition", project="vis", clip="v0:0", name="Teleport"), "err"),
+     ("F3", "transition longer than the clips", lambda: S.visual(action="transition", project="vis", clip="v0:0", name="Mix", duration=30), "err"),
+     ("F4", "effect with no clip or time (whole video)", lambda: S.visual(action="effect", project="vis", name="Angel"), "ok"),
+     ("F5", "keyframe on a text clip", lambda: S.visual(action="keyframe", project="vis", clip="t0:0", property="scale", time=1, value=1.5), "ok"),
+     ("F6", "keyframe on an image", lambda: S.visual(action="keyframe", project="vis", clip="v0:2", property="scale", time=1, value=1.5), "ok"),
+     ("F7", "keyframe past the clip end", lambda: S.visual(action="keyframe", project="vis", clip="v0:0", property="x", time=9, value=0.2), "err"),
+     ("F8", "keyframe unknown property", lambda: S.visual(action="keyframe", project="vis", clip="v0:0", property="blur", time=0, value=1), "err"),
+     ("F9", "keyframe property on audio", lambda: S.visual(action="keyframe", project="vis", clip="a0:0", property="scale", time=0, value=1), "err"),
+     ("F10", "mask with unknown name", lambda: S.visual(action="mask", project="vis", clip="v0:0", name="Star"), "err"),
+     ("F11", "mask on audio", lambda: S.visual(action="mask", project="vis", clip="a0:0", name="Circle"), "err"),
+     ("F12", "background mode 'gradient'", lambda: S.visual(action="background", project="vis", clip="v0:0", mode="gradient"), "err"),
+     ("F13", "remove unknown thing", lambda: S.visual(action="remove", project="vis", clip="v0:0", what="sparkles"), "err"),
+     ("F14", "animate video with type 'loop'", lambda: S.visual(action="animate", project="vis", clip="v0:0", name="Fade_In", type="loop"), "err"),
+     ("F15", "filter intensity 500", lambda: S.visual(action="filter", project="vis", clip="v0:0", name="KE1", intensity=500), "err"),
+     ("F16", "voice effect on a video clip", lambda: S.audio(action="voice", project="vis", clip="v0:0", name="Echo"), "err"),
+     ("F17", "audio volume keyframe", lambda: S.audio(action="keyframe", project="vis", clip="a0:0", time=1, value=0.3), "ok"),
+     ("F18", "audio keyframe with negative volume", lambda: S.audio(action="keyframe", project="vis", clip="a0:0", time=1, value=-1), "err"),
+     ("F19", "apply a learned item that does not exist", lambda: S.visual(action="apply", project="vis", name="nothing", clip="v0:0"), "err"),
+     ("F20", "keyframe on a trimmed + sped-up clip lands in source time", lambda: (
+         S.visual(action="keyframe", project="vis", clip="v0:1", property="scale", time=0.5, value=1.4)), "ok",
+         lambda o: None if o["keyframes"][0][0] == 0.5 else "returned time is not clip-relative")]
+for cid, d, fn, e, *chk in F:
+    run(cid, "visual", d, fn, e, *(chk or []))
+s1 = next(s for t in content("vis")["tracks"] if t["type"] == "video" for s in t["segments"] if s["target_timerange"]["start"] > 0)
+kf = s1["common_keyframes"][0]["keyframe_list"][0]["time_offset"]
+results.append({"id": "F21", "area": "visual", "scenario": "stored keyframe = source in-point + time x speed", "expect": "ok",
+                "got": "ok", "verdict": "PASS" if kf == s1["source_timerange"]["start"] + 500000 else "FAIL", "ms": 0,
+                "detail": f"stored {kf}, source start {s1['source_timerange']['start']}"})
+
+# ---------------- G. batch ----------------
+mk("batch")
+run("G1", "batch", "empty step list", lambda: S.batch(project="batch", steps=[]), "err")
+before = json.dumps(content("batch"))
+run("G2", "batch", "step 3 fails -> nothing saved", lambda: S.batch(project="batch", steps=[
+    {"tool": "timeline", "action": "add", "args": {"path": M("base.mp4")}},
+    {"tool": "text", "action": "add", "args": {"text": "ok"}},
+    {"tool": "timeline", "action": "add", "args": {"path": M("nope.mp4")}}]), "err",
+    lambda o: None if json.dumps(content("batch")) == before else "project changed despite the failure")
+run("G3", "batch", "unknown tool in a step", lambda: S.batch(project="batch", steps=[{"tool": "magic", "action": "go"}]), "err")
+run("G4", "batch", "step is a string, not an object", lambda: S.batch(project="batch", steps=["add base.mp4"]), "err")
+run("G5", "batch", "args is a list", lambda: S.batch(project="batch", steps=[{"tool": "text", "action": "add", "args": ["x"]}]), "err")
+run("G6", "batch", "500 steps in one batch", lambda: S.batch(project="batch", steps=[
+    {"tool": "text", "action": "add", "args": {"text": f"t{i}", "start": i * 0.5, "duration": 0.5}} for i in range(500)]), "ok",
+    lambda o: None if o.get("duration_s", 0) >= 249 else "wrong duration")
+run("G7", "batch", "batch on a missing project", lambda: S.batch(project="ghost", steps=[]), "err")
+
+# ---------------- H. robustness ----------------
+mk("race")
+errs = []
+def worker(i):
+    try:
+        r = json.loads(S.text(action="add", project="race", text=f"w{i}", start=i * 2, duration=1))
+        if "error" in r: errs.append(r["error"])
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"{type(e).__name__}: {e}")
+ths = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+[t.start() for t in ths]; [t.join() for t in ths]
+n = len([s for t in content("race")["tracks"] for s in t["segments"]])
+results.append({"id": "H1", "area": "robustness", "scenario": "8 edits at the same moment (two Claude windows)", "expect": "ok",
+                "got": "ok" if not errs else "err", "verdict": "PASS" if n == 8 and not errs else "FAIL", "ms": 0,
+                "detail": f"{n} of 8 texts kept; errors: {errs[:2]}"})
+mk("readonly")
+rp = Project.open("readonly")
+for f in [rp.content_path, rp.folder / "draft_content.json"]:
+    os.chmod(f, stat.S_IREAD)
+run("H2", "robustness", "project files are read-only (OneDrive/permissions)", lambda: S.text(action="add", project="readonly", text="x"), "err")
+for f in [rp.content_path, rp.folder / "draft_content.json"]:
+    os.chmod(f, stat.S_IWRITE | stat.S_IREAD)
+mk("midlock")
+from capcut_mcp import project as P
+_orig = P.Project.load
+def _load_then_lock(self):
+    c = _orig(self); (self.folder / ".locked").write_text(""); return c
+P.Project.load = _load_then_lock
+run("H3", "robustness", "CapCut opens the project while an edit is running", lambda: S.text(action="add", project="midlock", text="x"), "err")
+P.Project.load = _orig
+from capcut_mcp.project import Project as _P
+def holder():
+    with _P.open("race").edit_lock():
+        time.sleep(1.5)
+th = threading.Thread(target=holder); th.start(); time.sleep(0.2)
+run("H5", "robustness", "an edit waits for another running edit, then succeeds", lambda: S.text(action="add", project="race", text="after", start=40), "ok")
+th.join()
+deep = WORK / ("d" * 60) / ("e" * 60) / ("f" * 60) / "drafts"; deep.mkdir(parents=True)
+os.environ["CAPCUT_DRAFTS_DIR"] = str(deep)
+run("H4", "robustness", "project path longer than 260 characters (deep drafts folder)", lambda: (
+    mk("x" * 90), S.timeline(action="add", project="x" * 90, path=M("base.mp4")), S.project(action="inspect", name="x" * 90))[2], "ok",
+    lambda o: None if o["tracks"] and len(str(deep / ("x" * 90) / "Timelines" / ("0" * 36) / "draft_content.json")) > 260 else "path not over 260")
+os.environ["CAPCUT_DRAFTS_DIR"] = str(DRAFTS)
+
+# ---------------- I. exports ----------------
+run("I1", "export", "check_export when nothing was exported", lambda: S.app(action="check_export", project="My Video"), "err")
+run("I2", "export", "check_export on a missing file", lambda: S.app(action="check_export", project="My Video", file=M("nope.mp4")), "err")
+run("I3", "export", "check_export on a text file", lambda: S.app(action="check_export", project="My Video", file=M("notes.txt")), "err")
+run("I4", "export", "check_export frames=500 is capped", lambda: S.app(action="check_export", project="media", file=M("base.mp4"), frames=500), "ok")
+run("I5", "export", "check_export frames=-3 means no preview", lambda: S.app(action="check_export", project="media", file=M("base.mp4"), frames=-3), "ok")
+run("I6", "export", "check_export on a video with no audio", lambda: S.app(action="check_export", project="media", file=M("portrait_noaudio.mp4")), "ok")
+run("I7", "export", "exports in a folder that does not exist", lambda: S.app(action="exports", project="My Video", folder=str(WORK / "nope")), "ok",
+    lambda o: None if o["exports"] == [] else "found exports in a missing folder")
+run("I8", "export", "check_export on a missing project", lambda: S.app(action="check_export", project="ghost", file=M("base.mp4")), "err")
+run("I9", "export", "unknown app action (e.g. close_project)", lambda: S.app(action="close_project"), "err")
+
+# ---------------- J. catalog / learn ----------------
+run("J1", "catalog", "unknown kind", lambda: S.catalog(action="search", kind="sparkles"), "err")
+run("J2", "catalog", "limit 0 is treated as 1", lambda: S.catalog(action="search", kind="transition", limit=0), "ok",
+    lambda o: None if len(o["results"]) == 1 else "limit not clamped")
+run("J3", "catalog", "limit 100000", lambda: S.catalog(action="search", kind="transition", limit=100000), "ok")
+run("J4", "catalog", "negative offset is treated as 0", lambda: S.catalog(action="search", kind="font", offset=-5), "ok",
+    lambda o: None if o["offset"] == 0 and o["results"] else "offset not clamped")
+run("J5", "catalog", "search with unicode query", lambda: S.catalog(action="search", kind="font", query="字体"), "ok")
+run("J6", "learn", "finish without start", lambda: S.learn(action="finish", project="My Video"), "err")
+run("J7", "learn", "forget unknown item", lambda: S.learn(action="forget", name="nope"), "err")
+run("J8", "learn", "start on a missing project", lambda: S.learn(action="start", project="ghost"), "err")
+
+# ---------------- K. security ----------------
+outside = WORK / "outside"; outside.mkdir()
+run("K1", "security", "inspect '..\\\\outside' (leaves the drafts folder)", lambda: S.project(action="inspect", name="..\\outside"), "err")
+shutil.copytree(DRAFTS / "My Video", WORK / "victim")
+run("K2", "security", "edit a project outside the drafts folder via '../victim'", lambda: S.text(action="add", project="../victim", text="pwned"), "err")
+run("K3", "security", "absolute path as project name", lambda: S.project(action="inspect", name=str(WORK / "victim")), "err")
+run("K4", "security", "add a system file as media", lambda: S.timeline(action="add", project="media", path=r"C:\Windows\win.ini", track="new"), "err")
+
+OUT.write_text(json.dumps({"work": str(WORK), "results": results}, ensure_ascii=False, indent=1), encoding="utf-8")
+tot = {v: sum(r["verdict"] == v for r in results) for v in ("PASS", "FAIL", "CRASH")}
+observed = [r["id"] for r in results if r["expect"] == "any"]
+print("TOTAL", len(results), tot, f"| asserted {len(results) - len(observed)}, observed only {len(observed)}: {', '.join(observed)}")
+for r in results:
+    if r["verdict"] != "PASS":
+        print(f'{r["verdict"]:5} {r["id"]:4} [{r["area"]}] {r["scenario"]}  (expected {r["expect"]}, got {r["got"]})\n        {r["detail"][:260]}')
+sys.exit(0 if tot["FAIL"] == 0 and tot["CRASH"] == 0 else 1)

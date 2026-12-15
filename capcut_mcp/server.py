@@ -78,10 +78,11 @@ def _run(project: str, tool: str, action: str, args: dict) -> str:
         valid = sorted(a for t, a in EDIT_ACTIONS if t == tool)
         raise CapCutError(f"Unknown action '{action}' for {tool}. Actions: {', '.join(valid)}")
     proj = Project.open(project)
-    proj.ensure_writable()
-    content = proj.load()
-    result = _call(fn, content, args)
-    saved = proj.save(content, reason=f"{tool}.{action}")
+    with proj.edit_lock():
+        proj.ensure_writable()
+        content = proj.load()
+        result = _call(fn, content, args)
+        saved = proj.save(content, reason=f"{tool}.{action}")
     return _ok({**result, **saved})
 
 
@@ -99,6 +100,14 @@ def _guard(f):
             return f(*a, **k)
         except (CapCutError, ValueError) as e:
             return _err(e)
+        except TypeError as e:
+            return _err(CapCutError(f"Wrong arguments for {f.__name__}: {e}. See the tool description."))
+        except PermissionError as e:
+            return _err(CapCutError(f"Windows refused access to {e.filename or 'a file'} (read-only, in use, or "
+                                    "locked by OneDrive/antivirus). Nothing was changed by this call."))
+        except Exception as e:  # noqa: BLE001 - never hand a raw traceback to the user
+            return _err(CapCutError(f"Unexpected {type(e).__name__} in {f.__name__}: {e}. Nothing was saved if an "
+                                    "edit failed; project(action='undo') restores the previous state."))
     wrapper.__name__, wrapper.__doc__ = f.__name__, f.__doc__
     wrapper.__signature__ = inspect.signature(f)
     return wrapper
@@ -133,7 +142,8 @@ def project(action: str, name: str | None = None, ratio: str | None = None, widt
             if ratio not in RATIOS:
                 raise CapCutError(f"ratio must be one of {', '.join(RATIOS)} (or give width and height).")
             width, height = RATIOS[ratio]
-        width, height = width or 1920, height or 1080
+        width = 1920 if width is None else width
+        height = 1080 if height is None else height
         proj = create_project(name, width, height, fps)
         return _ok({"created": proj.name, "size": f"{width}x{height}", "fps": fps,
                     "note": "It appears in CapCut's project list (scroll down on the home page)."})
@@ -144,7 +154,8 @@ def project(action: str, name: str | None = None, ratio: str | None = None, widt
         snaps = proj.snapshots()
         return _ok({"project": proj.name, "count": len(snaps), "latest": snaps[:20]})
     if action == "undo":
-        return _ok(proj.undo(snapshot_id))
+        with proj.edit_lock():
+            return _ok(proj.undo(snapshot_id))
     raise CapCutError("action must be list, create, inspect, snapshots or undo.")
 
 
@@ -230,7 +241,8 @@ def visual(action: str, project: str, clip: str | None = None, name: str | None 
     action:
     - transition: clip, name, [duration] - into the next touching clip
     - animate: clip, name, type in|out|combo (video) or in|out|loop (text), [duration]
-    - effect: name, clip (on one clip) OR start+duration (whole frame, own track), [params list or {name: 0-100}]
+    - effect: name, clip (on one clip) OR start+duration (whole frame, own track; default: the whole video),
+              [params list or {name: 0-100}]
     - filter: name, clip OR start+duration, [intensity 0-100]
     - mask: clip, name, [x, y (-1..1), size, rotation, feather 0-100, invert, width, round_corner (Rectangle)]
     - background: clip, mode blur|color, [blur 0.0625|0.375|0.75|1, color '#RRGGBB']
@@ -310,7 +322,7 @@ def catalog(action: str = "search", kind: str | None = None, query: str = "", so
     'pro': true items need CapCut Pro at export. 'jianying' items are from the Chinese edition (unverified)."""
     if action == "kinds":
         return _ok(cat.counts())
-    return _ok(cat.search(kind, query, source, free_only, limit, offset))
+    return _ok(cat.search(kind, query, source, free_only, max(1, min(int(limit), 500)), max(0, int(offset))))
 
 
 @mcp.tool()
@@ -319,20 +331,26 @@ def batch(project: str, steps: list[dict]) -> str:
     """Run many edits on one project and save once (one undo point).
     steps: [{"tool": "timeline"|"text"|"visual"|"audio", "action": "...", "args": {...}}, ...] with the same args as those tools.
     If any step fails nothing is saved and the failing step is reported."""
-    proj = Project.open(project)
-    proj.ensure_writable()
-    content = proj.load()
-    results = []
+    if not isinstance(steps, list) or not steps:
+        raise CapCutError("steps must be a non-empty list of {\"tool\", \"action\", \"args\"} objects.")
     for i, step in enumerate(steps):
-        tool, action, args = step.get("tool"), step.get("action"), step.get("args") or {}
-        fn = EDIT_ACTIONS.get((tool, action))
-        if fn is None:
-            raise CapCutError(f"Step {i}: unknown {tool}.{action}. Nothing was saved.")
-        try:
-            results.append(_call(fn, content, args))
-        except (CapCutError, ValueError) as e:
-            raise CapCutError(f"Step {i} ({tool}.{action}) failed: {e}. Nothing was saved.")
-    saved = proj.save(content, reason=f"batch of {len(steps)}")
+        if not isinstance(step, dict) or not isinstance(step.get("args", {}) or {}, dict):
+            raise CapCutError(f"Step {i} must be an object like {{\"tool\": \"text\", \"action\": \"add\", "
+                              "\"args\": {\"text\": \"Hi\"}}. Nothing was saved.")
+        if (step.get("tool"), step.get("action")) not in EDIT_ACTIONS:
+            raise CapCutError(f"Step {i}: unknown {step.get('tool')}.{step.get('action')}. Nothing was saved.")
+    proj = Project.open(project)
+    with proj.edit_lock():
+        proj.ensure_writable()
+        content = proj.load()
+        results = []
+        for i, step in enumerate(steps):
+            tool, action, args = step.get("tool"), step.get("action"), step.get("args") or {}
+            try:
+                results.append(_call(EDIT_ACTIONS[(tool, action)], content, args))
+            except (CapCutError, ValueError, TypeError) as e:
+                raise CapCutError(f"Step {i} ({tool}.{action}) failed: {e}. Nothing was saved.")
+        saved = proj.save(content, reason=f"batch of {len(steps)}")
     return _ok({"steps": results, **saved})
 
 

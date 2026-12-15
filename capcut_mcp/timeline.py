@@ -1,0 +1,378 @@
+"""Read and change the timeline JSON.
+
+New items are built by the vendored pyJianYingDraft engine in a throw-away draft and
+merged into the real CapCut JSON, so the engine never has to load CapCut 10's format.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+from . import config
+from .project import CapCutError
+
+_TP = Path(__file__).resolve().parent.parent / "third_party"
+if str(_TP) not in sys.path:
+    sys.path.insert(0, str(_TP))
+import pyJianYingDraft as eng  # noqa: E402
+
+US = 1_000_000
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic"}
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"}
+
+
+# ---------------- time helpers ----------------
+def to_us(t) -> int | None:
+    """Seconds (1.5), 'hh:mm:ss.ms', 'mm:ss' or '1.5s' -> microseconds."""
+    if t is None or t == "":
+        return None
+    if isinstance(t, (int, float)):
+        return int(round(float(t) * US))
+    s = str(t).strip().lower().rstrip("s")
+    if ":" in s:
+        parts = [float(p) for p in s.split(":")]
+        sec = 0.0
+        for p in parts:
+            sec = sec * 60 + p
+        return int(round(sec * US))
+    return int(round(float(s) * US))
+
+
+def fmt(us: int) -> float:
+    return round(us / US, 3)
+
+
+def frame_us(content: dict) -> float:
+    return US / float(content.get("fps") or 30.0)
+
+
+def snap_start(content: dict, us: int) -> int:
+    """CapCut keeps clip starts on the frame grid."""
+    f = frame_us(content)
+    return int(round(round(us / f) * f))
+
+
+def snap_len(content: dict, us: int) -> int:
+    """CapCut rounds clip lengths up to whole frames (6.101 s at 30 fps -> 184 frames)."""
+    import math
+    f = frame_us(content)
+    return int(round(math.ceil(us / f - 1e-6) * f))
+
+
+# ---------------- media probing ----------------
+def probe(path: str) -> dict:
+    p = Path(path)
+    if not p.exists():
+        raise CapCutError(f"File not found: {path}")
+    ext = p.suffix.lower()
+    if ext in IMAGE_EXT:
+        try:
+            from PIL import Image
+            with Image.open(p) as im:
+                w, h = im.size
+        except Exception:
+            w, h = 1920, 1080
+        return {"kind": "image", "width": w, "height": h, "duration": None, "has_audio": False}
+    ffprobe = config.find_tool("ffprobe")
+    if not ffprobe:
+        raise CapCutError("ffprobe not found. Install FFmpeg (winget install Gyan.FFmpeg) and retry.")
+    out = subprocess.run([ffprobe, "-v", "error", "-show_entries",
+                          "format=duration:stream=codec_type,width,height,duration:stream_tags=rotate",
+                          "-of", "json", str(p)], capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        raise CapCutError(f"Could not read media '{p.name}': {out.stderr.strip()[:200]}")
+    data = json.loads(out.stdout or "{}")
+    streams = data.get("streams", [])
+    v = next((s for s in streams if s.get("codec_type") == "video"), None)
+    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    dur = float(data.get("format", {}).get("duration") or (v or a or {}).get("duration") or 0)
+    if v and ext not in AUDIO_EXT:
+        w, h = int(v.get("width") or 0), int(v.get("height") or 0)
+        if str((v.get("tags") or {}).get("rotate", "0")) in ("90", "270", "-90"):
+            w, h = h, w
+        return {"kind": "video", "width": w, "height": h, "duration": dur, "has_audio": a is not None}
+    if a:
+        return {"kind": "audio", "duration": dur, "has_audio": True}
+    raise CapCutError(f"'{p.name}' has no video or audio stream.")
+
+
+# ---------------- reading the timeline ----------------
+TRACK_PREFIX = {"video": "v", "audio": "a", "text": "t", "effect": "e", "filter": "f", "sticker": "s", "adjust": "j"}
+
+
+def tracks_of(content: dict, ttype: str) -> list[dict]:
+    return [t for t in content.get("tracks", []) if t.get("type") == ttype]
+
+
+def track_label(content: dict, track: dict) -> str:
+    same = tracks_of(content, track["type"])
+    return f"{TRACK_PREFIX.get(track['type'], track['type'][:1])}{same.index(track)}"
+
+
+def material_index(content: dict) -> dict:
+    idx = {}
+    for kind, items in content.get("materials", {}).items():
+        if isinstance(items, list):
+            for m in items:
+                if isinstance(m, dict) and "id" in m:
+                    idx[m["id"]] = (kind, m)
+    return idx
+
+
+def _text_of(mat: dict) -> str:
+    raw = mat.get("content")
+    try:
+        return json.loads(raw).get("text", "") if isinstance(raw, str) else str(raw)
+    except ValueError:
+        return str(raw)[:80]
+
+
+def describe_segment(seg: dict, mats: dict) -> dict:
+    kind, mat = mats.get(seg.get("material_id"), (None, {}))
+    tr = seg.get("target_timerange") or {}
+    out = {"id": seg["id"][:8], "start": fmt(tr.get("start", 0)),
+           "end": fmt(tr.get("start", 0) + tr.get("duration", 0))}
+    if kind == "videos":
+        out["media"] = mat.get("material_name") or Path(mat.get("path", "")).name
+        out["kind"] = "image" if mat.get("type") == "photo" else "video"
+    elif kind == "audios":
+        out["media"] = mat.get("name") or Path(mat.get("path", "")).name
+        out["kind"] = "audio"
+    elif kind == "texts":
+        out["text"] = _text_of(mat)[:60]
+        out["kind"] = "text"
+    elif kind:
+        out["kind"] = kind.rstrip("s")
+        out["name"] = mat.get("name", "")
+    st = seg.get("source_timerange")
+    if st and out.get("kind") in ("video", "audio"):
+        out["source"] = [fmt(st["start"]), fmt(st["start"] + st["duration"])]
+    if seg.get("speed", 1.0) not in (1, 1.0, None):
+        out["speed"] = seg["speed"]
+    if out.get("kind") in ("video", "audio") and seg.get("volume", 1.0) != 1.0:
+        out["volume"] = seg["volume"]
+    if seg.get("visible") is False:
+        out["hidden"] = True
+    return out
+
+
+def summary(content: dict) -> dict:
+    mats = material_index(content)
+    cv = content.get("canvas_config", {})
+    tracks = []
+    for t in content.get("tracks", []):
+        segs = sorted(t.get("segments", []), key=lambda s: s["target_timerange"]["start"])
+        entry = {"track": track_label(content, t), "type": t["type"], "clips": [describe_segment(s, mats) for s in segs]}
+        if t.get("attribute", 0) & 1:
+            entry["muted"] = True
+        tracks.append(entry)
+    from .project import compute_duration
+    return {"size": f"{cv.get('width')}x{cv.get('height')}", "fps": content.get("fps"),
+            "duration": fmt(compute_duration(content)), "tracks": tracks}
+
+
+def find_segment(content: dict, ref: str) -> tuple[dict, dict]:
+    """ref = full id, an id prefix (>=6 chars) or 'v0:2' (track label : clip index by time)."""
+    ref = str(ref).strip()
+    if ":" in ref:
+        label, i = ref.split(":", 1)
+        for t in content.get("tracks", []):
+            if track_label(content, t) == label:
+                segs = sorted(t["segments"], key=lambda s: s["target_timerange"]["start"])
+                try:
+                    return t, segs[int(i)]
+                except (ValueError, IndexError):
+                    raise CapCutError(f"Track {label} has {len(segs)} clips; index {i} is out of range.")
+        raise CapCutError(f"No track '{label}'.")
+    hits = [(t, s) for t in content.get("tracks", []) for s in t.get("segments", []) if s["id"].startswith(ref)]
+    if not hits:
+        raise CapCutError(f"No clip with id '{ref}'. Use project(action='inspect') to list clip ids.")
+    if len(hits) > 1:
+        raise CapCutError(f"Clip id '{ref}' is ambiguous; give more characters.")
+    return hits[0]
+
+
+# ---------------- building new items with the engine ----------------
+def _engine_fragment(build) -> dict:
+    """Run build(script) on a throw-away engine draft and return its JSON."""
+    script = eng.Script_file(1920, 1080)
+    build(script)
+    return json.loads(script.dumps())
+
+
+def _merge(content: dict, frag: dict, track: dict, target: tuple[int, int] | None = None) -> list[str]:
+    """Copy the fragment's materials into content and its (single) track's segments into `track`."""
+    mats = content.setdefault("materials", {})
+    have = {m.get("id") for lst in mats.values() if isinstance(lst, list) for m in lst if isinstance(m, dict)}
+    for kind, items in frag.get("materials", {}).items():
+        if not isinstance(items, list):
+            continue
+        dest = mats.setdefault(kind, [])
+        for m in items:
+            if isinstance(m, dict) and m.get("id") not in have:
+                dest.append(m)
+    new_ids = []
+    ftracks = [t for t in frag.get("tracks", []) if t.get("segments")]
+    if not ftracks:
+        raise CapCutError("Internal: the engine produced no clip.")
+    rindex = _render_index(content, track)
+    for seg in ftracks[0]["segments"]:
+        seg["render_index"] = rindex
+        seg["track_render_index"] = rindex
+        if target is not None:
+            seg["target_timerange"] = {"start": int(target[0]), "duration": int(target[1])}
+        track["segments"].append(seg)
+        new_ids.append(seg["id"])
+    return new_ids
+
+
+def _render_index(content: dict, track: dict) -> int:
+    for s in track.get("segments", []):
+        if "render_index" in s:
+            return s["render_index"]
+    base = {"video": 0, "audio": 0, "effect": 10000, "filter": 11000, "sticker": 14000, "text": 15000}
+    same = tracks_of(content, track["type"])
+    return base.get(track["type"], 0) + (same.index(track) if track in same else len(same))
+
+
+def new_track(content: dict, ttype: str, name: str = "") -> dict:
+    t = {"attribute": 0, "flag": 0, "id": uuid.uuid4().hex, "is_default_name": not name, "name": name,
+         "segments": [], "type": ttype, "track_color_tag": ""}
+    content.setdefault("tracks", []).append(t)
+    return t
+
+
+def pick_track(content: dict, ttype: str, track) -> dict:
+    """track: None/0 -> first track of that type (created if missing); int n -> nth; 'new' -> new track."""
+    same = tracks_of(content, ttype)
+    if track in (None, "", 0, "0") and same:
+        return same[0]
+    if track in (None, "", 0, "0") or str(track).lower() == "new":
+        return new_track(content, ttype)
+    label = str(track)
+    if label[:1].isalpha():
+        label = label[1:]
+    try:
+        return same[int(label)]
+    except (ValueError, IndexError):
+        raise CapCutError(f"No {ttype} track {track}. There are {len(same)}; use track='new' for another one.")
+
+
+def track_end(track: dict) -> int:
+    return max((s["target_timerange"]["start"] + s["target_timerange"]["duration"] for s in track["segments"]), default=0)
+
+
+def check_free(track: dict, start: int, dur: int, ignore: str | None = None) -> None:
+    for s in track["segments"]:
+        if s["id"] == ignore:
+            continue
+        a, d = s["target_timerange"]["start"], s["target_timerange"]["duration"]
+        if start < a + d and a < start + dur:
+            raise CapCutError(
+                f"That time ({fmt(start)}-{fmt(start+dur)}s) overlaps clip {s['id'][:8]} ({fmt(a)}-{fmt(a+d)}s) "
+                "on this track. Use another track (track='new'), another start, or ripple=true.")
+
+
+def add_media(content: dict, path: str, *, start=None, track=None, source_in=None, source_out=None,
+              duration=None, speed: float = 1.0, volume: float = 1.0) -> dict:
+    info = probe(path)
+    kind = info["kind"]
+    ttype = "audio" if kind == "audio" else "video"
+    trk = pick_track(content, ttype, track)
+    speed = float(speed or 1.0)
+    if not 0.1 <= speed <= 100:
+        raise CapCutError("speed must be between 0.1 and 100.")
+    st = to_us(start)
+    st = track_end(trk) if st is None else st
+
+    if kind == "image":
+        dur = to_us(duration) or 5 * US
+        src = None
+        st, dur = snap_start(content, st), snap_len(content, dur)
+    else:
+        total = int(info["duration"] * US)
+        s_in = to_us(source_in) or 0
+        s_out = to_us(source_out)
+        if s_out is None:
+            s_out = s_in + int(to_us(duration) * speed) if duration is not None else total
+        s_out = min(s_out, total)
+        if s_in >= s_out:
+            raise CapCutError(f"source_in ({fmt(s_in)}s) must be before source_out ({fmt(s_out)}s); media is {fmt(total)}s.")
+        src = (s_in, s_out - s_in)
+        dur = int(round(src[1] / speed))
+    st, dur = snap_start(content, st), snap_len(content, dur)
+    check_free(trk, st, dur)
+
+    abspath = str(Path(path).resolve())
+
+    def build(script):
+        if kind == "audio":
+            script.add_track(eng.Track_type.audio, "t")
+            mat = eng.Audio_material(path=abspath, duration=info["duration"])
+            seg = eng.Audio_segment(mat, eng.trange(st, dur), source_timerange=eng.trange(*src), speed=speed,
+                                    volume=float(volume))
+        else:
+            script.add_track(eng.Track_type.video, "t")
+            mat = eng.Video_material("photo" if kind == "image" else "video", path=abspath,
+                                     duration=(10800.0 if kind == "image" else info["duration"]),
+                                     width=info["width"], height=info["height"])
+            kw = {"speed": speed, "volume": float(volume)}
+            if src:
+                kw["source_timerange"] = eng.trange(*src)
+            seg = eng.Video_segment(mat, eng.trange(st, dur), **kw)
+        script.add_segment(seg, "t")
+
+    ids = _merge(content, _engine_fragment(build), trk, (st, dur))
+    return {"added": ids[0][:8], "kind": kind, "track": track_label(content, trk),
+            "start": fmt(st), "end": fmt(st + dur)}
+
+
+def hex_to_rgb(color: str) -> tuple[float, float, float]:
+    c = color.strip().lstrip("#")
+    if len(c) == 3:
+        c = "".join(ch * 2 for ch in c)
+    if len(c) != 6:
+        raise CapCutError(f"Colour '{color}' must be #RRGGBB.")
+    return tuple(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def add_text(content: dict, text: str, *, start=None, duration=3, track=None, size: float = 8.0,
+             color: str = "#FFFFFF", bold=False, italic=False, underline=False, align: int = 1,
+             x: float = 0.0, y: float = 0.0, alpha: float = 1.0, outline_color: str | None = None,
+             outline_width: float = 40.0, background_color: str | None = None, background_alpha: float = 1.0,
+             shadow: bool = False, font: str | None = None, letter_spacing: int = 0,
+             line_spacing: int = 0) -> dict:
+    if not text:
+        raise CapCutError("text is empty.")
+    trk = pick_track(content, "text", track)
+    st = to_us(start)
+    st = track_end(trk) if st is None else st
+    dur = to_us(duration) or 3 * US
+    st, dur = snap_start(content, st), snap_len(content, dur)
+    check_free(trk, st, dur)
+    style = eng.Text_style(size=float(size), bold=bool(bold), italic=bool(italic), underline=bool(underline),
+                           color=hex_to_rgb(color), alpha=float(alpha), align=int(align),
+                           letter_spacing=letter_spacing, line_spacing=line_spacing)
+    kw = {"style": style, "clip_settings": eng.Clip_settings(transform_x=float(x), transform_y=float(y))}
+    if outline_color:
+        kw["border"] = eng.Text_border(color=hex_to_rgb(outline_color), width=float(outline_width))
+    if background_color:
+        kw["background"] = eng.Text_background(color=background_color, alpha=float(background_alpha))
+    if shadow:
+        kw["shadow"] = eng.Text_shadow(has_shadow=True)
+    if font:
+        try:
+            kw["font"] = eng.Font_type.from_name(font)
+        except Exception:
+            raise CapCutError(f"Unknown font '{font}'. Use catalog(action='search', kind='font').")
+
+    def build(script):
+        script.add_track(eng.Track_type.text, "t")
+        script.add_segment(eng.Text_segment(text, eng.trange(st, dur), **kw), "t")
+
+    ids = _merge(content, _engine_fragment(build), trk, (st, dur))
+    return {"added": ids[0][:8], "kind": "text", "track": track_label(content, trk),
+            "start": fmt(st), "end": fmt(st + dur)}

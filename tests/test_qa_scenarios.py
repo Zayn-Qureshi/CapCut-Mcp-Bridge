@@ -167,7 +167,7 @@ for f in ("base.mp4", "base.mp4", "still.png"):
 S.timeline(action="add", project="edit", path=M("music.mp3"))
 D = [("D1", "unknown clip id", dict(action="delete", clip="deadbeef"), "err"),
      ("D2", "clip 'v0:99'", dict(action="delete", clip="v0:99"), "err"),
-     ("D3", "clip id of one character (ambiguous)", dict(action="delete", clip="a"), "err"),
+     ("D3", "clip id of one character (too short to be safe)", dict(action="delete", clip="a"), "err"),
      ("D4", "split outside the clip", dict(action="split", clip="v0:0", at=100), "err"),
      ("D5", "split exactly on the clip start", dict(action="split", clip="v0:0", at=0), "err"),
      ("D6", "trim more than the clip length", dict(action="trim", clip="v0:0", head=50), "err"),
@@ -356,6 +356,69 @@ run("K3", "security", "absolute path as project name", lambda: S.project(action=
 run("K4", "security", "add a system file as media", lambda: S.timeline(action="add", project="media", path=r"C:\Windows\win.ini", track="new"), "err")
 
 OUT.write_text(json.dumps({"work": str(WORK), "results": results}, ensure_ascii=False, indent=1), encoding="utf-8")
+# ---------------- M. motion (camera moves) and guides ----------------
+mk("motion")
+S.timeline(action="add", project="motion", path=M("base.mp4"), source_in=1, speed=1.5)
+S.timeline(action="add", project="motion", path=M("still.png"), duration=4)
+S.timeline(action="add", project="motion", path=M("music.mp3"))
+S.text(action="add", project="motion", text="Title", duration=2)
+def vkeys(clip_i):
+    seg = next(t for t in content("motion")["tracks"] if t["type"] == "video")["segments"][clip_i]
+    return {l["property_type"]: [(k["time_offset"], k["values"][0]) for k in l["keyframe_list"]] for l in seg.get("common_keyframes", [])}
+def src_time_ok(o):
+    k = vkeys(0)["KFTypeScaleX"]  # clip starts at source 1 s, speed 1.5: clip 0-0.6 s = source 1.0-1.9 s
+    return None if (k[0][0], k[-1][0]) == (1_000_000, 1_900_000) and abs(k[-1][1] - 1.6) < 1e-6 else f"keys {k[:1]}..{k[-1:]}"
+run("M1", "motion", "push_in to a corner on a trimmed, sped-up clip (stored in source time)", lambda: S.motion(
+    action="push_in", project="motion", clip="v0:0", focus=[0.8, 0.2], to_scale=1.6, end=0.6), "ok", src_time_ok)
+run("M2", "motion", "zoom never shows past the edge (focus in a corner is clamped)", lambda: S.motion(
+    action="push_in", project="motion", clip="v0:0", focus=[1, 0], to_scale=1.5, end=0.6), "ok",
+    lambda o: None if abs(o["to"]["x"]) <= 0.5 + 1e-9 and abs(o["to"]["y"]) <= 0.5 + 1e-9 else "edge shows")
+run("M3", "motion", "keep_in_frame=false lets a move go wider than the frame", lambda: S.motion(
+    action="move", project="motion", clip="v0:1", from_scale=0.8, to_scale=1, keep_in_frame=False), "ok")
+run("M4", "motion", "chained hold then pull_out on one clip", lambda: S.batch(project="motion", steps=[
+    {"tool": "motion", "action": "hold", "args": {"clip": "v0:0", "scale": 1.4, "end": 1}},
+    {"tool": "motion", "action": "pull_out", "args": {"clip": "v0:0", "from_scale": 1.4, "start": 1}}]), "ok",
+    lambda o: None if len(vkeys(0)["KFTypeScaleX"]) == 1 + 6 else f"{len(vkeys(0)['KFTypeScaleX'])} scale keys")
+run("M5", "motion", "a new move replaces old keys in its range", lambda: S.motion(
+    action="push_in", project="motion", clip="v0:0", to_scale=1.2), "ok",
+    lambda o: None if o["replaced"] == 21 and len(vkeys(0)["KFTypeScaleX"]) == 6 else f"replaced {o['replaced']}")
+run("M6", "motion", "ken_burns on a photo (linear, 2 keys)", lambda: S.motion(action="ken_burns", project="motion", clip="v0:1"), "ok",
+    lambda o: None if o["keyframes"] == 6 and o["ease"] == "linear" else "not a 2-key drift")
+run("M7", "motion", "pan with focus as text '0.2,0.5'", lambda: S.motion(
+    action="pan", project="motion", clip="v0:1", from_focus="0.2,0.5", to_focus="[0.8, 0.5]", start=1, end=3), "ok")
+run("M8", "motion", "push_in on a text clip", lambda: S.motion(action="push_in", project="motion", clip="t0:0", to_scale=1.2), "ok")
+run("M9", "motion", "camera move on audio", lambda: S.motion(action="push_in", project="motion", clip="a0:0"), "err")
+for cid, d, kw in [("M10", "focus outside 0-1", dict(action="push_in", focus=[2, 0])),
+                   ("M11", "focus as a word", dict(action="push_in", focus="left")),
+                   ("M12", "pan without to_focus", dict(action="pan", from_focus=[0.1, 0.1])),
+                   ("M13", "unknown ease", dict(action="push_in", ease="bouncy")),
+                   ("M14", "start after end", dict(action="push_in", start=3, end=1)),
+                   ("M15", "end past the clip", dict(action="push_in", end=99)),
+                   ("M16", "scale 0", dict(action="move", to_scale=0)),
+                   ("M17", "steps 99", dict(action="push_in", steps=99)),
+                   ("M18", "unknown action 'zoom'", dict(action="zoom")),
+                   ("M19", "misspelt argument", dict(action="push_in", zoom=2))]:
+    run(cid, "motion", d, lambda kw=kw: S.motion(project="motion", clip="v0:0", **kw), "err")
+run("M20", "motion", "clear removes camera keys only", lambda: (
+    S.visual(action="keyframe", project="motion", clip="v0:0", property="opacity", time=0, value=0.5),
+    S.motion(action="clear", project="motion", clip="v0:0"))[1], "ok",
+    lambda o: None if list(vkeys(0)) == ["KFTypeAlpha"] else f"left {list(vkeys(0))}")
+run("M26", "motion", "push_in on a picture-in-picture overlay stays where it is", lambda: (
+    S.timeline(action="add", project="motion", path=M("base.mp4"), track="new"),
+    S.timeline(action="set", project="motion", clip="v1:0", scale=0.5, x=0.5, y=0.5),
+    S.motion(action="push_in", project="motion", clip="v1:0", to_scale=1.2))[2], "ok",
+    lambda o: None if (o["from"], o["to"]) == ({"scale": 0.5, "x": 0.5, "y": 0.5}, {"scale": 0.6, "x": 0.5, "y": 0.5})
+    and "note" in o else f"{o['from']} -> {o['to']}")
+run("M21", "guide", "list topics (with the 'not rules' note)", lambda: S.guide(), "ok",
+    lambda o: None if len(o["topics"]) >= 10 and "not rules" in o["note"] else "bad topic list")
+run("M22", "guide", "read a topic, any case and spacing", lambda: S.guide(topic=" Screen Recordings "), "ok",
+    lambda o: None if o["topic"] == "screen-recordings" and len(o["text"]) > 200 else "wrong topic")
+run("M23", "guide", "partial topic name", lambda: S.guide(topic="recipe"), "ok")
+run("M24", "guide", "unknown topic lists the real ones", lambda: S.guide(topic="nope"), "err",
+    lambda o: None if "motion" in o["error"] else "no topic list")
+run("M25", "guide", "server instructions only mention guides, never push rules", lambda: {"ok": 1}, "ok",
+    lambda o: None if "guide tool" in S.mcp.instructions and "Cut all waiting" not in S.mcp.instructions else "instructions push rules")
+
 tot = {v: sum(r["verdict"] == v for r in results) for v in ("PASS", "FAIL", "CRASH")}
 observed = [r["id"] for r in results if r["expect"] == "any"]
 print("TOTAL", len(results), tot, f"| asserted {len(results) - len(observed)}, observed only {len(observed)}: {', '.join(observed)}")

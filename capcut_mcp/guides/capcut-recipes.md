@@ -1,0 +1,17 @@
+# Recipes with the CapCut MCP
+
+Ways to do common edits with these tools. Use, adapt or ignore.
+
+- **Speed ramp:** add the same source as 3 clips (normal, 3-8x, normal) back to back.
+- **Punch-in on a moment:** timeline split at the moment, then motion hold (scale 1.15) on the second half.
+- **Zoom to a point and back:** motion push_in (focus=[x,y], to_scale 1.6, end 0.6), then motion pull_out
+  (start later in the clip).
+- **Start close, then reveal:** motion hold (scale 1.7, focus, end 1.0) + motion pull_out (start 1.0).
+- **Photo slideshow:** images on the main track + motion ken_burns on each, Mix transitions between a few.
+- **Captions from a voiceover:** transcribe with word timings, group into 1-3 word chunks, text add each chunk
+  in one batch call on its own text track.
+- **Ducking music under voice:** audio keyframe on the music clip: 1.0 before the voice, ~0.25 during, back up after.
+- **Framed screen recording:** pre-compose the window, background and shadow into a new video with ffmpeg,
+  then edit that video (never overwrite the original).
+- **Reuse a CapCut-only effect:** learn start -> apply it once in CapCut -> learn finish -> visual apply.
+- **Many edits at once:** batch (one undo point, nothing saved if any step fails).

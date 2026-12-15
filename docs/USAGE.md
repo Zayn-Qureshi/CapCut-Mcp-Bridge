@@ -30,7 +30,7 @@ It never clicks or types in CapCut. You open projects, press Export and use CapC
 
 Every change is undoable: *"undo the last change in reel_01"* or *"show the undo points"*.
 
-## Tools (10)
+## Tools (12)
 
 | Tool | What it does |
 |---|---|
@@ -39,6 +39,8 @@ Every change is undoable: *"undo the last change in reel_01"* or *"show the undo
 | `text` | add styled text, replace text, move or resize, in/out/loop animations |
 | `visual` | transitions, animations, effects (clip or whole frame), filters, masks, background fill, keyframes, remove, apply learned items |
 | `audio` | voice effects, fades, volume keyframes |
+| `motion` | camera moves: push in, pull out, pan, Ken Burns, hold, or any move; eased, kept inside the frame, chainable on one clip |
+| `guide` | optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, screen recordings, genres, checks, recipes). Reference only: the AI decides whether to use it |
 | `learn` | teach a CapCut feature by doing it once in CapCut (start, then do it in CapCut, Back to home, then finish) |
 | `catalog` | search transitions, effects, animations, fonts, masks, voice effects and learned items by name |
 | `media` | probe a file (length, size, audio) |

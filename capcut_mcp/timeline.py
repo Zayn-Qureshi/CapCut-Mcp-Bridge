@@ -210,6 +210,9 @@ def find_segment(content: dict, ref: str) -> tuple[dict, dict]:
                 except (ValueError, IndexError):
                     raise CapCutError(f"Track {label} has {len(segs)} clips; index {i} is out of range.")
         raise CapCutError(f"No track '{label}'.")
+    if len(ref) < 6:
+        raise CapCutError(f"Clip id '{ref}' is too short to be safe; use the 8-character id from "
+                          "project(action='inspect') or 'v0:2' (track : clip number).")
     hits = [(t, s) for t in content.get("tracks", []) for s in t.get("segments", []) if s["id"].startswith(ref)]
     if not hits:
         raise CapCutError(f"No clip with id '{ref}'. Use project(action='inspect') to list clip ids.")

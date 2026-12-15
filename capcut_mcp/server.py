@@ -12,6 +12,7 @@ does not trigger them. To reuse something made in CapCut, use the learn tool.
 
 Times are seconds (1.5) or 'mm:ss.ms'. Clips are addressed by the 8-character id that
 project(action='inspect') prints, or by 'v0:2' (track v0, third clip by time).
+Optional editing tips are available through the guide tool if you want them.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from . import catalog as cat
-from . import config, edit, exports, learn as lrn, timeline as tl, visual as vis
+from . import config, edit, exports, guides, learn as lrn, motion as mo, timeline as tl, visual as vis
 from .project import CapCutError, Project, create_project, list_projects, RATIOS
 
 mcp = MCPServer("capcut", instructions=__doc__)
@@ -59,6 +60,13 @@ EDIT_ACTIONS = {
     ("audio", "fade"): edit.fade,
     ("audio", "keyframe"): vis.keyframe,
     ("audio", "remove"): vis.remove,
+    ("motion", "push_in"): mo.push_in,
+    ("motion", "pull_out"): mo.pull_out,
+    ("motion", "pan"): mo.pan,
+    ("motion", "ken_burns"): mo.ken_burns,
+    ("motion", "hold"): mo.hold,
+    ("motion", "move"): mo.move,
+    ("motion", "clear"): mo.clear,
 }
 
 
@@ -273,6 +281,44 @@ def audio(action: str, project: str, clip: str | None = None, name: str | None =
     if action == "remove" and what == "voice":
         args["what"] = "voice"
     return _run(project, "audio", action, args)
+
+
+@mcp.tool()
+@_guard
+def motion(action: str, project: str, clip: str, focus: list | str | None = None,
+           from_focus: list | str | None = None, to_focus: list | str | None = None, scale: float | None = None,
+           from_scale: float | None = None, to_scale: float | None = None, start: str | float | None = None,
+           end: str | float | None = None, ease: str | None = None, steps: int | None = None,
+           keep_in_frame: bool | None = None) -> str:
+    """Camera moves on a video, image or text clip (a shortcut over visual keyframes on scale/x/y).
+    focus = the point of the picture to centre, as fractions of the frame: [x, y] with 0,0 = top-left,
+    1,1 = bottom-right, or 'center'. scale 1 = whole frame, 2 = twice as close. start/end = seconds from the
+    clip start (default: the whole clip). ease: smooth (default) | ease_in | ease_out | linear.
+    Defaults are only starting points; pass any value you prefer. A move replaces earlier camera keys in its
+    time range, so moves can be chained on one clip (e.g. hold 0-1 s, then pull_out 1-2 s).
+    action:
+    - push_in: [focus, from_scale 1.0, to_scale 1.25, start, end, ease]
+    - pull_out: [focus, from_scale 1.25, to_scale 1.0, ...]
+    - pan: from_focus, to_focus, [scale 1.3, ...]
+    - ken_burns: [focus, from_scale 1.0, to_scale 1.12, ease linear] - slow drift, good on photos
+    - hold: [scale 1.5, focus, start, end] - a fixed framing
+    - move: [from_scale, from_focus, to_scale, to_focus, start, end, ease, steps] - any move
+    - clear: remove all camera moves from the clip
+    keep_in_frame (default true) stops zooms from showing past the clip's edge; it assumes the clip fills the
+    frame. On a clip already resized or moved (picture-in-picture), moves are relative to its placement.
+    Keys outside a move's time range stay, and CapCut blends into them. Plain visual(action='keyframe') is
+    still there for anything else."""
+    args = {k: v for k, v in locals().items() if k not in ("action", "project")}
+    return _run(project, "motion", action, args)
+
+
+@mcp.tool()
+@_guard
+def guide(topic: str | None = None) -> str:
+    """Optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, screen
+    recordings, genres, checks). Reference material only: use whatever helps, ignore the rest; your own
+    judgment and the user's request come first. No topic lists the topics."""
+    return _ok(guides.read(topic))
 
 
 @mcp.tool()

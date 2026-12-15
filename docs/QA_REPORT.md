@@ -2,7 +2,7 @@
 
 The QA pass before building the CapCut-Bridge app. It checks what different people, PCs and inputs throw at the MCP.
 
-- **Suite:** `tests/test_qa_scenarios.py`, 186 scenarios.
+- **Suite:** `tests/test_qa_scenarios.py`, 212 scenarios.
 - **Isolation:** it runs in its own drafts and data folders, whose paths contain spaces and Unicode. Real projects are never touched.
 - **Media:** it generates its own test media with ffmpeg.
 - **Run it:** `.venv/Scripts/python -I tests/test_qa_scenarios.py`. It exits with 0 only when nothing fails.
@@ -10,14 +10,14 @@ The QA pass before building the CapCut-Bridge app. It checks what different peop
 | Run | Pass | Fail | Crash |
 |---|---|---|---|
 | First run (before fixes) | 150 | 26 | 5 |
-| After fixes | **186** | **0** | **0** |
+| After fixes (+ motion and guides) | **212** | **0** | **0** |
 
 **What the verdicts mean:**
 - **Fail:** wrong behaviour, such as an invalid value accepted or a misleading message.
 - **Crash:** an unhandled Python exception that reached the user as a raw stack trace.
 
 **What counts as a pass:**
-- **180 scenarios assert one exact outcome**, either success or a specific error, and some also check the message or the saved data.
+- **206 scenarios assert one exact outcome**, either success or a specific error, and some also check the message or the saved data.
 - **6 only record what happens**, because more than one outcome is reasonable: B16, B17, C30, D12, D21 and E2 (odd sizes, 8K, a 10-hour start, 720° rotation, an image replacing a video, 5,000-character text).
 
 The first run had 185 scenarios; one more (E22, a background colour given by name) was added afterwards. The four original suites (`test_phase1`, `test_phase2` + learn, `test_phase3`, `test_slice`) still pass.
@@ -41,6 +41,7 @@ The first run had 185 scenarios; one more (E22, a background colour given by nam
 | Exports | 9 | nothing exported; a missing file; a non-video file; frames 500 and −3; an export with no audio; a folder that doesn't exist |
 | Catalog / learn | 8 | unknown kind; limit 0 and 100,000; negative offset; Unicode search; learn misuse |
 | Security | 4 | `..\` and absolute paths as project names; a system file as media |
+| Motion and guides | 26 | moves stored in source time on trimmed and sped-up clips; corner zooms kept inside the frame; chained moves; text and photo clips; picture-in-picture overlays keep their placement; bad focus, ease, range, steps, misspelt arguments; guide topics, unknown topics, and the server never pushing rules |
 
 ## Bugs found and fixed
 
@@ -54,6 +55,8 @@ The first run had 185 scenarios; one more (E22, a background colour given by nam
   - **Triggers:** read-only or OneDrive-locked files, malformed batch steps (a string, or args as a list), and unknown arguments.
   - **Fix:** friendly messages for each, plus a catch-all so no call returns a traceback.
 - **Keyframes never animated in CapCut.** Fixed in commit 52083e8, before this pass. QA now checks the stored source-time value, including on trimmed and sped-up clips.
+
+- **A one-letter clip id could delete a clip.** Ids are random, so `"a"` sometimes matched exactly one clip. Short ids now need at least 6 characters (found when the D3 scenario failed intermittently).
 
 ### Severity: medium (invalid input accepted silently)
 

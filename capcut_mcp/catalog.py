@@ -62,15 +62,17 @@ def search(kind: str | None = None, query: str = "", source: str | None = None, 
     for k in kinds:
         if k not in KINDS:
             raise ValueError(f"Unknown kind '{k}'. Kinds: {', '.join(KINDS)}")
-    if source in (None, "", "capcut"):
-        source = "capcut"   # default: only sets known to come from CapCut itself
-    elif source == "all":
+    prefer_capcut = source in (None, "")  # default: CapCut's own set where a kind has one
+    if source == "all":
         source = None
     q = (query or "").lower().replace("_", " ").strip()
     hits = []
     for k in kinds:
+        has_capcut = any(src == "capcut" for _, src in KINDS[k])
         for e in _entries(k):
             if source and e["source"] != source:
+                continue
+            if prefer_capcut and has_capcut and e["source"] != "capcut":
                 continue
             if free_only and e["pro"]:
                 continue
@@ -78,9 +80,18 @@ def search(kind: str | None = None, query: str = "", source: str | None = None, 
             if q and not all(word in hay for word in q.split()):
                 continue
             hits.append(e)
+    if source in (None, "learned"):  # items taught in CapCut (learn tool) come first
+        from . import learn as lrn
+        for it in lrn.listing(kind if kind else None, query):
+            hits.append({"name": it["name"], "label": it["label"], "kind": it["kind"], "source": "learned",
+                         "pro": False, "_enum": None})
     # CapCut-verified sets first, then free before Pro
-    hits.sort(key=lambda e: (e["source"] != "capcut", e["pro"], e["name"]))
+    order = {"learned": 0, "capcut": 1}
+    hits.sort(key=lambda e: (order.get(e["source"], 2), e["pro"], e["name"]))
     page = [{k: v for k, v in e.items() if k != "_enum"} for e in hits[offset:offset + limit]]
+    for e in page:
+        if e["source"] == "jianying":
+            e["note"] = "Chinese-edition item; may fail to load in CapCut. Prefer a learned item (learn tool)."
     return {"total": len(hits), "offset": offset, "results": page,
             **({"next_offset": offset + limit} if offset + limit < len(hits) else {})}
 

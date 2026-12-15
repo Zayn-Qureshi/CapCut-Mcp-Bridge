@@ -125,21 +125,18 @@ class Project:
     # ---------- snapshots / undo ----------
     @property
     def snapshot_dir(self) -> Path:
-        # keyed by CapCut's draft id too, so a re-created project with the same name starts clean
-        try:
-            did = (_read_json(self.folder / "draft_meta_info.json").get("draft_id") or "")[:8]
-        except (OSError, ValueError):
-            did = ""
-        return config.DATA_DIR / "snapshots" / (f"{self.name}-{did}" if did else self.name)
+        # keyed by name: CapCut replaces draft_id when it first indexes a new project folder
+        return config.DATA_DIR / "snapshots" / self.name
 
     def snapshot(self, reason: str = "") -> str | None:
         if not self.content_path.exists():
             return None
-        self.snapshot_dir.mkdir(parents=True, exist_ok=True)
+        d = self.snapshot_dir
+        d.mkdir(parents=True, exist_ok=True)
         sid = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time()*1000)%1000:03d}"
-        shutil.copy2(self.content_path, self.snapshot_dir / f"{sid}.json")
-        (self.snapshot_dir / f"{sid}.txt").write_text(reason or "", encoding="utf-8")
-        snaps = sorted(self.snapshot_dir.glob("*.json"))
+        shutil.copy2(self.content_path, d / f"{sid}.json")
+        (d / f"{sid}.txt").write_text(reason or "", encoding="utf-8")
+        snaps = sorted(d.glob("*.json"))
         for old in snaps[:-50]:  # keep the last 50
             old.unlink(missing_ok=True)
             old.with_suffix(".txt").unlink(missing_ok=True)
@@ -207,6 +204,9 @@ def create_project(name: str, width: int, height: int, fps: float = 30.0) -> Pro
     dest = root / name
     if dest.exists():
         raise CapCutError(f"A CapCut project named '{name}' already exists. Pick another name or open it.")
+    old_snaps = config.DATA_DIR / "snapshots" / name
+    if old_snaps.exists():  # undo points of an earlier project with this name
+        shutil.rmtree(old_snaps, ignore_errors=True)
     tpl = config.TEMPLATE_DIR
     old_tl = next(d for d in (tpl / "Timelines").iterdir() if d.is_dir())
     shutil.copytree(tpl, dest)

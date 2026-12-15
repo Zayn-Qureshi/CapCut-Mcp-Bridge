@@ -15,7 +15,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from . import catalog as cat
-from . import config, edit, timeline as tl
+from . import config, edit, learn as lrn, timeline as tl, visual as vis
 from .project import CapCutError, Project, create_project, list_projects, RATIOS
 
 mcp = MCPServer("capcut", instructions=__doc__)
@@ -37,6 +37,20 @@ EDIT_ACTIONS = {
     ("text", "add"): tl.add_text,
     ("text", "replace"): edit.replace_text,
     ("text", "set"): edit.set_props,
+    ("text", "animate"): vis.animate,
+    ("visual", "transition"): vis.transition,
+    ("visual", "animate"): vis.animate,
+    ("visual", "effect"): vis.effect,
+    ("visual", "filter"): vis.filter,
+    ("visual", "mask"): vis.mask,
+    ("visual", "background"): vis.background,
+    ("visual", "keyframe"): vis.keyframe,
+    ("visual", "remove"): vis.remove,
+    ("visual", "apply"): lrn.apply,
+    ("audio", "voice"): vis.voice,
+    ("audio", "fade"): edit.fade,
+    ("audio", "keyframe"): vis.keyframe,
+    ("audio", "remove"): vis.remove,
 }
 
 
@@ -171,24 +185,97 @@ def text(action: str, project: str, text: str | None = None, clip: str | None = 
          background_color: str | None = None, background_alpha: float | None = None,
          shadow: bool | None = None, font: str | None = None, letter_spacing: int | None = None,
          line_spacing: int | None = None, scale: float | None = None, rotation: float | None = None,
-         opacity: float | None = None) -> str:
+         opacity: float | None = None, name: str | None = None, type: str | None = None) -> str:
     """Text and titles.
     action:
     - add: text, [start, duration (3 s), track, size (8), color '#RRGGBB', bold, italic, underline,
            align (0 left,1 centre,2 right), x, y (-1..1; captions ~ -0.8), alpha, outline_color, outline_width,
            background_color, background_alpha, shadow, font (catalog kind 'font'), letter_spacing, line_spacing]
     - replace: clip, text (keeps the style)
-    - set: clip + x, y, scale, rotation, opacity"""
+    - set: clip + x, y, scale, rotation, opacity
+    - animate: clip, name (catalog text_intro/text_outro/text_loop), type in|out|loop, [duration]"""
     args = {k: v for k, v in locals().items() if k not in ("action", "project")}
     if action == "replace":
         args = {"clip": clip, "text": text}
     elif action == "set":
         args = {"clip": clip, "x": x, "y": y, "scale": scale, "rotation": rotation, "opacity": opacity}
+    elif action == "animate":
+        args = {"clip": clip, "name": name, "type": type, "duration": duration}
     else:
         args.pop("clip", None)
-        for k in ("scale", "rotation", "opacity"):
+        for k in ("scale", "rotation", "opacity", "name", "type"):
             args.pop(k, None)
     return _run(project, "text", action, args)
+
+
+@mcp.tool()
+@_guard
+def visual(action: str, project: str, clip: str | None = None, name: str | None = None,
+           type: str | None = None, duration: str | float | None = None, start: str | float | None = None,
+           track: str | int | None = None, params: list | dict | None = None, intensity: float | None = None,
+           x: float | None = None, y: float | None = None, size: float | None = None,
+           rotation: float | None = None, feather: float | None = None, invert: bool | None = None,
+           width: float | None = None, round_corner: float | None = None, mode: str | None = None,
+           blur: float | None = None, color: str | None = None, property: str | None = None,
+           time: str | float | None = None, value: float | None = None, what: str | None = None) -> str:
+    """Looks and motion. Names come from catalog(action='search').
+    action:
+    - transition: clip, name, [duration] - into the next touching clip
+    - animate: clip, name, type in|out|combo (video) or in|out|loop (text), [duration]
+    - effect: name, clip (on one clip) OR start+duration (whole frame, own track), [params list or {name: 0-100}]
+    - filter: name, clip OR start+duration, [intensity 0-100]
+    - mask: clip, name, [x, y (-1..1), size, rotation, feather 0-100, invert, width, round_corner (Rectangle)]
+    - background: clip, mode blur|color, [blur 0.0625|0.375|0.75|1, color '#RRGGBB']
+    - keyframe: clip, property (x,y,rotation,scale,scale_x,scale_y,opacity,saturation,contrast,brightness,volume),
+                time (seconds from clip start), value
+    - remove: clip, what (transition, mask, filter, effects, background, animations, keyframes, in, out, combo, loop)
+    - apply: name of a learned item (learn(action='list')), clip=... or start+duration
+    Pro items ('pro': true) need CapCut Pro when exporting."""
+    args = {k: v for k, v in locals().items() if k not in ("action", "project")}
+    return _run(project, "visual", action, args)
+
+
+@mcp.tool()
+@_guard
+def audio(action: str, project: str, clip: str | None = None, name: str | None = None,
+          params: list | dict | None = None, fade_in: str | float | None = None,
+          fade_out: str | float | None = None, time: str | float | None = None, value: float | None = None,
+          what: str | None = None) -> str:
+    """Sound on audio clips. (Add audio files with timeline action='add'; volume/speed with timeline action='set'.)
+    action:
+    - voice: clip, name (catalog voice_filter / voice_character / speech_to_song), [params]
+    - fade: clip, fade_in, fade_out (seconds; also works on a video clip's own sound)
+    - keyframe: clip, time, value (volume 0-1+, e.g. ducking)
+    - remove: clip, what (voice, fade, keyframes)"""
+    args = {k: v for k, v in locals().items() if k not in ("action", "project")}
+    if action == "keyframe":
+        args["property"] = "volume"
+    if action == "remove" and what == "voice":
+        args["what"] = "voice"
+    return _run(project, "audio", action, args)
+
+
+@mcp.tool()
+@_guard
+def learn(action: str, project: str | None = None, name: str | None = None, kind: str | None = None,
+          query: str = "") -> str:
+    """Teach the MCP any CapCut feature by doing it once in CapCut (for things the catalog lacks, e.g. CapCut's
+    own filters, stickers, adjustments, text templates).
+    action:
+    - start: project -> remembers it; then in CapCut apply the feature and use Menu > Back to home page
+    - finish: project, [name] -> saves what changed as reusable items
+    - list: [kind, query] -> learned items
+    - forget: name
+    Use them with visual(action='apply', name=..., clip=... or start=..., duration=...)."""
+    if action == "start":
+        return _ok(lrn.start(project or ""))
+    if action == "finish":
+        return _ok(lrn.finish(project or "", name))
+    if action == "list":
+        return _ok({"learned": lrn.listing(kind, query)})
+    if action == "forget":
+        return _ok(lrn.forget(name or ""))
+    raise CapCutError("action must be start, finish, list or forget.")
 
 
 @mcp.tool()
@@ -209,7 +296,7 @@ def catalog(action: str = "search", kind: str | None = None, query: str = "", so
             free_only: bool = False, limit: int = 30, offset: int = 0) -> str:
     """Find CapCut resources by name.
     action: kinds (counts per kind) | search (kind, query, [source 'capcut' (default)|'jianying'|'all', free_only, limit, offset])
-    Listing only for now: applying effects, transitions, filters, animations and masks arrives in Phase 2.
+    Apply them with visual(...), text(action='animate') or audio(action='voice').
     kinds: transition, filter, effect, body_effect, intro, outro, combo, text_intro, text_outro, text_loop,
     font, mask, voice_filter, voice_character, speech_to_song, audio_scene, tone.
     'pro': true items need CapCut Pro at export. 'jianying' items are from the Chinese edition (unverified)."""
@@ -222,7 +309,7 @@ def catalog(action: str = "search", kind: str | None = None, query: str = "", so
 @_guard
 def batch(project: str, steps: list[dict]) -> str:
     """Run many edits on one project and save once (one undo point).
-    steps: [{"tool": "timeline"|"text", "action": "...", "args": {...}}, ...] with the same args as those tools.
+    steps: [{"tool": "timeline"|"text"|"visual"|"audio", "action": "...", "args": {...}}, ...] with the same args as those tools.
     If any step fails nothing is saved and the failing step is reported."""
     proj = Project.open(project)
     proj.ensure_writable()

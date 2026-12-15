@@ -254,3 +254,28 @@ Things learned about CapCut 10's format:
 - On save CapCut sets per-clip `track_render_index` (track position) and `track_attribute` (track mute), turns `enable_adjust`/`enable_lut` off for audio and text, and drops references to missing materials. The MCP now writes the same.
 
 Not yet possible (Phase 2): applying transitions, effects, filters, animations, masks, keyframes. `catalog` lists them (CapCut's own sets by default) but no tool applies them yet.
+
+## 9. Phase 2 results (2026-12-15)
+
+**Status: passed.** New tools: `visual`, `audio` and `learn`. `text` gained `animate`. All of them work inside `batch`, so it's now 10 tools.
+
+| Feature | Tool | Checked in CapCut 10 |
+|---|---|---|
+| Transitions (replace, adjacency check) | `visual transition` | ✅ Axis_Rotation and Black_Fade render |
+| Video in/out/combo animations, text in/out/loop | `visual animate`, `text animate` | ✅ fade-in from black, title blow-in/away |
+| Clip effects (stack) and whole-frame effect track | `visual effect` | ✅ Angel glow; Astral on the effect track |
+| Filters on a clip or a filter track | `visual filter` | ✅ with learned CapCut filters; ❌ Chinese-edition catalog filter "Ditto" fails to download |
+| Masks (one per clip) | `visual mask` | ✅ rectangle mask on the overlay |
+| Background blur/colour | `visual background` | ✅ kept by CapCut |
+| Keyframes (position, scale, rotation, opacity, colour, volume) | `visual keyframe`, `audio keyframe` | ✅ opacity, scale and volume keyframes kept |
+| Voice effects | `audio voice` | ✅ "Voice filters Chipmunk" |
+| Remove any of the above | `visual remove` | offline test |
+| **Learn mode** | `learn start/finish/list/forget`, `visual apply` | ✅ learned CapCut's "Cool Twilight" filter by dragging it onto a clip once, then applied it from the MCP to other clips and to a filter track |
+
+Things learned:
+- CapCut gives a new project a fresh `draft_id` the moment it notices the folder, so undo points are keyed by project name.
+- CapCut shortens a transition to fit the clips (0.5 s became 14 frames) and drops unused effect parameter fields. Both are harmless.
+- The catalog's Chinese-edition items (`source: jianying`, including all 468 filters) are unverified. One failed in CapCut, so search marks them. Learn mode is the dependable way to get CapCut's own filters, stickers, adjustments and text templates.
+- The engine's `Script_file.get_track` compares a track type with a class, so it never matches. The MCP always passes the track name.
+
+Next, Phase 3: app control (export from the MCP, opening and closing projects in CapCut, CapCut's AI features) and learning more items in bulk.

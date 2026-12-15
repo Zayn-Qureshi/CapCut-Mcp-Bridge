@@ -1,7 +1,8 @@
+import os
 import time, soundfile as sf
 from kokoro_onnx import Kokoro
 from faster_whisper import WhisperModel
-M = r"C:\Users\HP\.capcut-studio\models"
+M = os.path.expanduser(r"~\.capcut-studio\models")
 t=time.time(); k = Kokoro(M+r"\kokoro\kokoro-v1.0.onnx", M+r"\kokoro\voices-v1.0.bin")
 text = "Welcome to CapCut Studio. This voice over was generated locally, with no cloud service at all."
 samples, sr = k.create(text, voice="af_heart", speed=1.0, lang="en-us")

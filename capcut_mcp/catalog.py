@@ -62,6 +62,10 @@ def search(kind: str | None = None, query: str = "", source: str | None = None, 
     for k in kinds:
         if k not in KINDS:
             raise ValueError(f"Unknown kind '{k}'. Kinds: {', '.join(KINDS)}")
+    if source in (None, "", "capcut"):
+        source = "capcut"   # default: only sets known to come from CapCut itself
+    elif source == "all":
+        source = None
     q = (query or "").lower().replace("_", " ").strip()
     hits = []
     for k in kinds:

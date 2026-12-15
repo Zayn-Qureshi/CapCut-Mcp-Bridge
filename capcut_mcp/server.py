@@ -208,7 +208,8 @@ def media(action: str, path: str) -> str:
 def catalog(action: str = "search", kind: str | None = None, query: str = "", source: str | None = None,
             free_only: bool = False, limit: int = 30, offset: int = 0) -> str:
     """Find CapCut resources by name.
-    action: kinds (counts per kind) | search (kind, query, [source 'capcut'|'jianying', free_only, limit, offset])
+    action: kinds (counts per kind) | search (kind, query, [source 'capcut' (default)|'jianying'|'all', free_only, limit, offset])
+    Listing only for now: applying effects, transitions, filters, animations and masks arrives in Phase 2.
     kinds: transition, filter, effect, body_effect, intro, outro, combo, text_intro, text_outro, text_loop,
     font, mask, voice_filter, voice_character, speech_to_song, audio_scene, tone.
     'pro': true items need CapCut Pro at export. 'jianying' items are from the Chinese edition (unverified)."""

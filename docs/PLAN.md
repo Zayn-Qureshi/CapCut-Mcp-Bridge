@@ -212,7 +212,7 @@ One test per row of section 2, run against the installed CapCut, with a coverage
 
 ## 6. Decisions for you
 1. Do you have **CapCut Pro**? This decides whether ✱ items are in scope for testing.
-2. **Permanent folder** for the MCP (for example `C:\Users\HP\Projects\capcut-mcp`).
+2. **Permanent folder** for the MCP (for example `%USERPROFILE%\Projects\capcut-mcp`).
 3. OK for Phase 0 to **open CapCut on your screen** for a few minutes?
 
 ---
@@ -225,7 +225,7 @@ One test per row of section 2, run against the installed CapCut, with a coverage
 | b. CapCut-saved projects readable | ✅ Plain JSON (`draft_content.json`, version 360000 / 197.0.0), not encrypted | Learn mode works, and the MCP can edit projects you made by hand |
 | c. App control | ⚠️ 0 UI Automation elements: CapCut draws its own UI | App layer = keyboard shortcuts + OCR / image matching. Synthetic clicks, scrolls and shortcuts all work once the window is focused. |
 | d. Picking up changes | ✅ Write while the project is **closed** → "Back to home page" → reopen shows the change. No restart needed. | Write loop: close project → write → reopen |
-| Export (bonus) | ✅ Ctrl+E opens Export (name, folder, resolution, bitrate, codec, format, fps). Export → `C:\Users\HP\AppData\Local\CapCut\Videos\<name>.mp4`, verified 1920×1080 H.264 11.0 s | `app export` is feasible. Never press the Share button that appears afterwards. |
+| Export (bonus) | ✅ Ctrl+E opens Export (name, folder, resolution, bitrate, codec, format, fps). Export → `%LOCALAPPDATA%\CapCut\Videos\<name>.mp4`, verified 1920×1080 H.264 11.0 s | `app export` is feasible. Never press the Share button that appears afterwards. |
 
 ### File-format facts learned
 - On open, CapCut converts the old `draft_info.json` into `draft_content.json` plus `Timelines/<uuid>/draft_content.json` (and `project.json`). The MCP will write the current format directly; the reference copy is saved in `reference/smoke_after_capcut_open/`.
@@ -236,3 +236,21 @@ One test per row of section 2, run against the installed CapCut, with a coverage
 - On export, CapCut also writes 9:16 smart-crop versions into `User Data\Cache\SmartCrop\`.
 
 **Verdict:** both layers are feasible. Phase 1 can start once the permanent folder is chosen.
+
+## 8. Phase 1 results (2026-12-15)
+
+**Status: passed.** The MCP server runs over stdio with 7 tools: `project`, `timeline`, `text`, `media`, `catalog`, `batch`, `app`.
+
+| Check | Result |
+|---|---|
+| Every Phase 1 action (offline, temp drafts folder) | ✅ `tests/test_phase1.py` |
+| 10-clip project opens in CapCut 10 | ✅ 4 main clips, 1 overlay, voiceover, 4 texts |
+| CapCut re-save keeps what we wrote | ✅ ids, timing, speed, volume, transform, fade, text style unchanged (`tests/roundtrip.py`) |
+| Export renders it | ✅ 1920x1080 H.264, 10.0 s; title, outline, caption box, small overlay top-right, 2x clip all visible; muted track silent |
+
+Things learned about CapCut 10's format:
+- CapCut lays out main-track clips by their order in the file, so clips are always saved in time order.
+- CapCut snaps clip starts to the frame grid and rounds lengths up to whole frames. The MCP does the same.
+- On save CapCut sets per-clip `track_render_index` (track position) and `track_attribute` (track mute), turns `enable_adjust`/`enable_lut` off for audio and text, and drops references to missing materials. The MCP now writes the same.
+
+Not yet possible (Phase 2): applying transitions, effects, filters, animations, masks, keyframes. `catalog` lists them (CapCut's own sets by default) but no tool applies them yet.

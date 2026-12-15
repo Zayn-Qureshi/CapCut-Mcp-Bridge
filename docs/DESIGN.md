@@ -11,7 +11,7 @@ Media analysis and voices run locally with no cloud services and no keys:
 - **faster-whisper `small`** (MIT) for speech-to-text with word timings
 - **Kokoro-82M** (Apache-2.0) for voice generation
 
-The models are in `C:\Users\HP\.capcut-studio\models`. Tested on this PC's CPU: 6 s of speech generated in about 7 s and transcribed in about 12 s, word for word.
+The models are in `%USERPROFILE%\.capcut-studio\models`. Tested on this PC's CPU: 6 s of speech generated in about 7 s and transcribed in about 12 s, word for word.
 
 ---
 
@@ -198,7 +198,7 @@ Sourcing goes through the **sites' official APIs, not page scraping**. The APIs 
 | **Internet Archive** | public-domain films, old footage, audio | none | varies, checked per item (search is noisy) |
 | **Wikimedia Commons** | video, images, audio | none | per item (returned nothing from this PC; check during the build) |
 
-You make the keys for Pexels, Pixabay and Freesound yourself, on their sites. They go in `C:\Users\HP\.capcut-studio\config.json` and never in the code or the repo. Without them, the other four sources still work.
+You make the keys for Pexels, Pixabay and Freesound yourself, on their sites. They go in `%USERPROFILE%\.capcut-studio\config.json` and never in the code or the repo. Without them, the other four sources still work.
 
 ### Licence policy (the default; you can change it per project)
 - **Allowed:** public domain, CC0, the Pexels and Pixabay licences.
@@ -210,7 +210,7 @@ You make the keys for Pexels, Pixabay and Freesound yourself, on their sites. Th
 ### Folders
 Each video gets a workspace, in a permanent place (not a temp folder), so CapCut never loses its media:
 ```
-C:\Users\HP\Videos\CapCut Studio\
+%USERPROFILE%\Videos\CapCut Studio\
   _library\                     shared cache, reused across projects (deduplicated by file hash)
   <project>\
     brief.md                    what the video is, its script and shot list

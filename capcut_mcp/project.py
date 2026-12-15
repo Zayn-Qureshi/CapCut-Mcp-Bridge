@@ -107,8 +107,7 @@ class Project:
         self.ensure_writable()
         self.snapshot(reason)
         # CapCut lays out the main track by list order, so keep every track's clips in time order
-        for track in content.get("tracks", []):
-            track.get("segments", []).sort(key=lambda s: s["target_timerange"]["start"])
+        normalize(content)
         content["duration"] = compute_duration(content)
         content["update_time"] = _now_us()
         tl = self.timeline_dir
@@ -164,6 +163,23 @@ class Project:
         content = _read_json(p)
         self.save(content, reason=f"before undo to {sid}")
         return {"restored": sid}
+
+
+def normalize(content: dict) -> None:
+    """Write what CapCut itself writes on save, so a CapCut round trip changes nothing we wrote."""
+    ids = {m.get("id") for lst in content.get("materials", {}).values() if isinstance(lst, list)
+           for m in lst if isinstance(m, dict)}
+    for i, track in enumerate(content.get("tracks", [])):
+        segs = track.get("segments", [])
+        # CapCut lays out the main track by list order, so keep clips in time order
+        segs.sort(key=lambda s: s["target_timerange"]["start"])
+        for seg in segs:
+            seg["track_render_index"] = i
+            seg["track_attribute"] = track.get("attribute", 0)
+            if track.get("type") != "video":
+                seg["enable_adjust"] = False
+                seg["enable_lut"] = False
+            seg["extra_material_refs"] = [r for r in seg.get("extra_material_refs", []) if r in ids]
 
 
 def compute_duration(content: dict) -> int:

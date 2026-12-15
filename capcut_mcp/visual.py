@@ -382,14 +382,25 @@ def keyframe(content, clip, property, time, value) -> dict:
     t = to_us(time)
     if not 0 <= t <= seg["target_timerange"]["duration"]:
         raise CapCutError(f"time must be within the clip (0-{fmt(seg['target_timerange']['duration'])}s).")
+    # CapCut reads time_offset in the media's own time (source in-point + offset), not from the clip start:
+    # written from the clip start, every key sits "in the past" and the clip freezes on its last key.
+    src0, spd = _kf_base(seg)
+    st = src0 + int(round(t * spd))
     prop = eng.Keyframe_property[KF_PROPS[property]]
     if kind == "audio":
-        _graft(content, seg, lambda s, sc: s.add_keyframe(t, float(value)))
+        _graft(content, seg, lambda s, sc: s.add_keyframe(st, float(value)))
     else:
-        _graft(content, seg, lambda s, sc: s.add_keyframe(prop, t, float(value)))
+        _graft(content, seg, lambda s, sc: s.add_keyframe(prop, st, float(value)))
     lst = next((l for l in seg.get("common_keyframes", []) if l.get("property_type") == KF_PROP_TYPE[property]), None)
     return _result(content, seg, property=property,
-                   keyframes=[[fmt(k["time_offset"]), k["values"][0]] for k in (lst or {}).get("keyframe_list", [])])
+                   keyframes=[[fmt(int(round((k["time_offset"] - src0) / spd))), k["values"][0]]
+                              for k in (lst or {}).get("keyframe_list", [])])
+
+
+def _kf_base(seg):
+    """(source in-point in us, speed) of a segment: keyframe times are stored as src0 + clip_time * speed."""
+    src = seg.get("source_timerange") or {}
+    return int(src.get("start") or 0), float(seg.get("speed") or 1.0)
 
 
 def voice(content, clip, name, params=None) -> dict:

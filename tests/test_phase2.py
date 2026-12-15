@@ -103,6 +103,16 @@ k = call("visual", action="keyframe", project=NAME, clip=ov, property="opacity",
 k = call("visual", action="keyframe", project=NAME, clip=ov, property="opacity", time=1, value=1.0)
 assert k["keyframes"] == [[0.0, 0.0], [1.0, 1.0]], k
 expect_error("visual", action="keyframe", project=NAME, clip=ov, property="opacity", time=9, value=1)
+# CapCut reads keyframe times in source time (source in-point + clip time x speed); clip-start times freeze
+# the clip on its last key (checked in CapCut 2026-12-15 with kf-probe3/kf-probe4)
+sp = call("timeline", action="add", project=NAME, path=A, source_in=2, source_out=5, speed=1.5, track="new")["added"]
+call("visual", action="keyframe", project=NAME, clip=sp, property="scale", time=0, value=1.0)
+k = call("visual", action="keyframe", project=NAME, clip=sp, property="scale", time=1.5, value=1.6)
+assert k["keyframes"] == [[0.0, 1.0], [1.5, 1.6]], k
+_, s = seg(sp)
+stored = [x["time_offset"] for l in s["common_keyframes"] for x in l["keyframe_list"]]
+assert stored == [s["source_timerange"]["start"], s["source_timerange"]["start"] + 2_250_000] == [2_000_000, 4_250_000], stored
+call("timeline", action="delete", project=NAME, clip=sp)
 
 # audio: voice effect (replace), volume keyframes (ducking)
 call("audio", action="voice", project=NAME, clip=vo, name="Echo")

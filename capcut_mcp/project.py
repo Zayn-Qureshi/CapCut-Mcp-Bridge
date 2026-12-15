@@ -37,7 +37,14 @@ def _write_json(p: Path, data, compact: bool = True) -> None:
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":") if compact else None)
     tmp = p.with_suffix(p.suffix + ".mcp-tmp")
     tmp.write_text(text, encoding="utf-8")
-    tmp.replace(p)
+    for attempt in range(8):  # CapCut's home page briefly holds new project files open while it indexes them
+        try:
+            tmp.replace(p)
+            return
+        except PermissionError:
+            if attempt == 7:
+                raise
+            time.sleep(0.25 * (attempt + 1))
 
 
 RATIOS = {
@@ -126,7 +133,7 @@ class Project:
     @property
     def snapshot_dir(self) -> Path:
         # keyed by name: CapCut replaces draft_id when it first indexes a new project folder
-        return config.DATA_DIR / "snapshots" / self.name
+        return config.snapshots_root() / self.name
 
     def snapshot(self, reason: str = "") -> str | None:
         if not self.content_path.exists():
@@ -204,7 +211,7 @@ def create_project(name: str, width: int, height: int, fps: float = 30.0) -> Pro
     dest = root / name
     if dest.exists():
         raise CapCutError(f"A CapCut project named '{name}' already exists. Pick another name or open it.")
-    old_snaps = config.DATA_DIR / "snapshots" / name
+    old_snaps = config.snapshots_root() / name
     if old_snaps.exists():  # undo points of an earlier project with this name
         shutil.rmtree(old_snaps, ignore_errors=True)
     tpl = config.TEMPLATE_DIR

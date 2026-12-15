@@ -127,7 +127,8 @@ class Video_material:
 
         # 设置素材名称
         self.material_name = material_name if material_name else os.path.basename(path)
-        self.material_id = uuid.uuid3(uuid.NAMESPACE_DNS, self.material_name).hex
+        # capcut-mcp: key the id on the full path, so same-named files in different folders stay separate
+        self.material_id = uuid.uuid3(uuid.NAMESPACE_DNS, (getattr(self, 'path', None) or self.material_name).lower()).hex
         self.replace_path = replace_path
         self.crop_settings = crop_settings
         self.local_material_id = ""
@@ -325,7 +326,8 @@ class Audio_material:
             material_name = f"{name_without_ext}.mp3"  # 使用原始文件名+时间戳+固定mp3扩展名
         
         self.material_name = material_name if material_name else (os.path.basename(path) if path else "unknown")
-        self.material_id = uuid.uuid3(uuid.NAMESPACE_DNS, self.material_name).hex
+        # capcut-mcp: key the id on the full path, so same-named files in different folders stay separate
+        self.material_id = uuid.uuid3(uuid.NAMESPACE_DNS, (os.path.abspath(path) if path else self.material_name).lower()).hex
         if path:
             self.path = path
         elif remote_url and not _is_remote_url(remote_url):

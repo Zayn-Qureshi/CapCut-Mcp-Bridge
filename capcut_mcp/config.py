@@ -73,3 +73,12 @@ def local_platform() -> dict | None:
             if best is None or mtime > best[0]:
                 best = (mtime, plat)
     return dict(best[1]) if best else None
+
+
+def snapshots_root() -> "Path":
+    """Undo points live per drafts folder, so a test folder never touches the real projects' undo points."""
+    root = drafts_root()
+    if root == DEFAULT_DRAFTS:
+        return DATA_DIR / "snapshots"
+    import hashlib
+    return DATA_DIR / "snapshots-other" / hashlib.sha1(str(root).lower().encode()).hexdigest()[:10]

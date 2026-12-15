@@ -59,7 +59,7 @@ def snap_len(content: dict, us: int) -> int:
     """CapCut rounds clip lengths up to whole frames (6.101 s at 30 fps -> 184 frames)."""
     import math
     f = frame_us(content)
-    return int(round(math.ceil(us / f - 1e-6) * f))
+    return int(round(math.ceil(us / f - 0.05) * f))  # 2.467 s = 74.01 frames counts as 74
 
 
 # ---------------- media probing ----------------
@@ -270,7 +270,7 @@ def check_free(track: dict, start: int, dur: int, ignore: str | None = None) -> 
         if s["id"] == ignore:
             continue
         a, d = s["target_timerange"]["start"], s["target_timerange"]["duration"]
-        if start < a + d and a < start + dur:
+        if start < a + d - 1000 and a < start + dur - 1000:  # sub-millisecond touches are not overlaps
             raise CapCutError(
                 f"That time ({fmt(start)}-{fmt(start+dur)}s) overlaps clip {s['id'][:8]} ({fmt(a)}-{fmt(a+d)}s) "
                 "on this track. Use another track (track='new'), another start, or ripple=true.")
@@ -286,12 +286,13 @@ def add_media(content: dict, path: str, *, start=None, track=None, source_in=Non
     if not 0.1 <= speed <= 100:
         raise CapCutError("speed must be between 0.1 and 100.")
     st = to_us(start)
+    append = st is None
     st = track_end(trk) if st is None else st
 
     if kind == "image":
         dur = to_us(duration) or 5 * US
         src = None
-        st, dur = snap_start(content, st), snap_len(content, dur)
+        st, dur = (st if append else snap_start(content, st)), snap_len(content, dur)
     else:
         total = int(info["duration"] * US)
         s_in = to_us(source_in) or 0
@@ -303,7 +304,7 @@ def add_media(content: dict, path: str, *, start=None, track=None, source_in=Non
             raise CapCutError(f"source_in ({fmt(s_in)}s) must be before source_out ({fmt(s_out)}s); media is {fmt(total)}s.")
         src = (s_in, s_out - s_in)
         dur = int(round(src[1] / speed))
-    st, dur = snap_start(content, st), snap_len(content, dur)
+    st, dur = (st if append else snap_start(content, st)), snap_len(content, dur)
     check_free(trk, st, dur)
 
     abspath = str(Path(path).resolve())
@@ -349,9 +350,10 @@ def add_text(content: dict, text: str, *, start=None, duration=3, track=None, si
         raise CapCutError("text is empty.")
     trk = pick_track(content, "text", track)
     st = to_us(start)
+    append = st is None
     st = track_end(trk) if st is None else st
     dur = to_us(duration) or 3 * US
-    st, dur = snap_start(content, st), snap_len(content, dur)
+    st, dur = (st if append else snap_start(content, st)), snap_len(content, dur)
     check_free(trk, st, dur)
     style = eng.Text_style(size=float(size), bold=bool(bold), italic=bool(italic), underline=bool(underline),
                            color=hex_to_rgb(color), alpha=float(alpha), align=int(align),

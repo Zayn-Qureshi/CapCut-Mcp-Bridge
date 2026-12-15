@@ -1,0 +1,63 @@
+# CapCut MCP: usage guide
+
+Lets Claude (or any MCP client) edit your CapCut desktop projects by writing their project files.
+It never clicks or types in CapCut. You open projects, press Export and use CapCut's AI features yourself.
+
+## Connected clients
+
+| Client | How it's registered | To pick it up |
+|---|---|---|
+| Claude Code | `claude mcp add --scope user capcut -- <python> -m capcut_mcp` (all projects) | start a new session; `claude mcp list` shows `capcut ✔ Connected` |
+| Claude Desktop | `capcut` entry in `%APPDATA%\Claude\claude_desktop_config.json` (backup: `...json.bak-before-capcut`) | fully quit Claude Desktop (tray icon > Quit) and reopen |
+| Antigravity | not registered yet; add the JSON below in its MCP settings ("Manage MCP servers" > raw config) | reload |
+
+`<python>` is `C:\Users\HP\Projects\capcut-mcp\.venv\Scripts\python.exe`. The same entry works in any client:
+
+```json
+"capcut": {
+  "command": "C:\\Users\\HP\\Projects\\capcut-mcp\\.venv\\Scripts\\python.exe",
+  "args": ["-m", "capcut_mcp"]
+}
+```
+
+## The loop
+
+1. Keep CapCut on its **home page** (or closed) while Claude edits. Edits to a project open in CapCut are refused.
+2. Ask Claude for the edit, e.g. *"Make a 9:16 project 'reel_01' with these three clips from D:\clips, a Black Fade between them, a bold yellow title for 3 s, and the music at 30% fading out over 2 s."*
+3. Open the project in CapCut to look at it. Change anything by hand if you like.
+4. Press **Export** in CapCut. Never Share from an AI request: posting is yours.
+5. Ask Claude to *"check the export of reel_01"*. It compares length, frame shape and audio with the project and looks at preview frames.
+
+Every change is undoable: *"undo the last change in reel_01"* or *"show the undo points"*.
+
+## Tools (10)
+
+| Tool | What it does |
+|---|---|
+| `project` | list, create (by ratio or size), inspect, snapshots, undo |
+| `timeline` | add video, image or audio; trim, extend, split, delete (ripple), move, duplicate, replace media, close gaps; speed, volume, position, scale, rotation, opacity, flip; fades; mute or hide a track |
+| `text` | add styled text, replace text, move or resize, in/out/loop animations |
+| `visual` | transitions, animations, effects (clip or whole frame), filters, masks, background fill, keyframes, remove, apply learned items |
+| `audio` | voice effects, fades, volume keyframes |
+| `learn` | teach a CapCut feature by doing it once in CapCut (start, then do it in CapCut, Back to home, then finish) |
+| `catalog` | search transitions, effects, animations, fonts, masks, voice effects and learned items by name |
+| `media` | probe a file (length, size, audio) |
+| `batch` | many edits in one call, saved once with one undo point |
+| `app` | CapCut status, find exports, check an export |
+
+## Good to know
+
+- **Filters:** the built-in catalog's filters come from CapCut's Chinese edition and may not load in CapCut. Teach real CapCut filters with `learn` (one is learned already: *Cool_Twilight*). The same goes for stickers, adjustments and text templates.
+- **Pro items** (`"pro": true` in the catalog) need CapCut Pro when exporting.
+- Media stays where it is. Projects point to your original files, so don't move them after adding.
+- Undo points live in `%USERPROFILE%\.capcut-mcp\snapshots`, learned items in `%USERPROFILE%\.capcut-mcp\learned.json`, and export previews in `%USERPROFILE%\.capcut-mcp\previews`.
+- Needs FFmpeg (installed with `winget install Gyan.FFmpeg`).
+
+## Tests
+
+```powershell
+.venv\Scripts\python -I tests\test_phase1.py
+.venv\Scripts\python -I tests\test_phase2.py
+.venv\Scripts\python -I tests\test_phase3.py
+```
+They run on a temporary drafts folder and don't touch your CapCut projects.

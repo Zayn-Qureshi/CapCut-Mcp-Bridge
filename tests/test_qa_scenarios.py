@@ -419,7 +419,111 @@ run("M24", "guide", "unknown topic lists the real ones", lambda: S.guide(topic="
 run("M25", "guide", "server instructions only mention guides, never push rules", lambda: {"ok": 1}, "ok",
     lambda o: None if "guide tool" in S.mcp.instructions and "Cut all waiting" not in S.mcp.instructions else "instructions push rules")
 
-tot = {v: sum(r["verdict"] == v for r in results) for v in ("PASS", "FAIL", "CRASH")}
+# ---------------- N. captions ----------------
+import shutil as _sh
+SPEECH_SRC = Path(r"C:\Users\HP\Videos\CapCut MCP assets\1215\vo_fit\line_edu.wav")
+mk("caps")
+S.timeline(action="add", project="caps", path=M("base.mp4"))
+def cap_segs(label):
+    c = content("caps"); trk = next(t for t in c["tracks"] if t["type"] == "text" and
+                                    __import__("capcut_mcp.timeline", fromlist=["x"]).track_label(c, t) == label)
+    texts = {m["id"]: m for m in c["materials"]["texts"]}
+    return sorted(((s["target_timerange"]["start"], s["target_timerange"]["duration"], texts[s["material_id"]]["content"])
+                   for s in trk["segments"]), key=lambda x: x[0])
+def no_overlap(o):
+    segs = cap_segs(o["track"])
+    bad = [i for i in range(1, len(segs)) if segs[i][0] < segs[i - 1][0] + segs[i - 1][1] - 1000]
+    return f"overlaps at {bad}" if bad else (None if all(d > 0 for _, d, _ in segs) else "zero-length caption")
+EMPTY_SRT = WORK / "empty.srt"; EMPTY_SRT.write_text("")
+W3 = [{"w": "Hello", "s": 0.1, "e": 0.4}, {"w": "big", "s": 0.45, "e": 0.7}, {"w": "world.", "s": 0.75, "e": 1.2},
+      {"w": "Again", "s": 2.0, "e": 2.3}]
+run("N1", "captions", "words with timings + start offset", lambda: S.captions(action="add", project="caps", words=W3, start=1), "ok",
+    lambda o: no_overlap(o) or (None if o["captions"] == 2 and abs(o["first"][0]["start"] - 1.067) < 0.04 else f"{o['first']}"))
+run("N2", "captions", "words as a JSON string with word/start/end keys", lambda: S.captions(action="add", project="caps",
+    words=json.dumps([{"word": "Hi", "start": 0.2, "end": 0.5}, {"word": "there", "start": 0.5, "end": 0.9}])), "ok")
+run("N3", "captions", "highlight colours only the caption with that word", lambda: S.captions(action="add", project="caps",
+    words=W3, highlight="again", style="clean"), "ok",
+    lambda o: None if [("0.9019" in c) for _, _, c in cap_segs(o["track"])] == [False, True] else "highlight wrong")
+for i, st in enumerate(["punchy", "clean", "minimal", "bold_yellow", "none"]):
+    run(f"N{4 + i}", "captions", f"style {st}", lambda st=st: S.captions(action="add", project="caps", words=W3, style=st), "ok", no_overlap)
+run("N9", "captions", "style overrides: no uppercase, no animation, custom colour and y", lambda: S.captions(
+    action="add", project="caps", words=W3, uppercase=False, animation="", color="red", y=0.5), "ok",
+    lambda o: None if o["first"][0]["text"] == "Hello big world" else o["first"][0]["text"])
+srt = WORK / "subs.srt"; srt.write_text("1\n00:00:01,000 --> 00:00:02,500\nThis is <i>one</i> line\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond cue\n", encoding="utf-8")
+vtt = WORK / "subs.vtt"; vtt.write_text("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nFrom VTT\n", encoding="utf-8")
+run("N10", "captions", "from an .srt (tags removed, cue ends break captions)", lambda: S.captions(action="add", project="caps", srt=str(srt), style="clean"), "ok",
+    lambda o: None if [f["text"] for f in o["first"]] == ["This is one line", "Second cue"] else f"{o['first']}")
+run("N11", "captions", "from a .vtt", lambda: S.captions(action="add", project="caps", srt=str(vtt)), "ok")
+vtt2 = WORK / "short.vtt"; vtt2.write_text("WEBVTT\n\n00:01.000 --> 00:02.500\nNo hours here\n", encoding="utf-8")
+run("N35", "captions", "a .vtt without hours (mm:ss.ms)", lambda: S.captions(action="add", project="caps", srt=str(vtt2)), "ok",
+    lambda o: None if o["first"][0]["text"] == "NO HOURS HERE" and abs(o["first"][0]["start"] - 0.95) < 0.04 else f"{o['first']}")
+run("N36", "captions", "batch: captions from words with other edits, one undo point", lambda: S.batch(project="caps", steps=[
+    {"tool": "captions", "action": "add", "args": {"words": W3, "start": 20}},
+    {"tool": "text", "action": "add", "args": {"text": "Title", "start": 20, "track": "new"}}]), "ok")
+run("N37", "captions", "batch: captions that would need transcribing are refused clearly", lambda: S.batch(project="caps", steps=[
+    {"tool": "captions", "action": "add", "args": {"path": M("music.mp3")}}]), "err",
+    lambda o: None if "transcribe" in o["error"] and "source" not in o["error"] else "unclear message")
+run("N38", "captions", "batch: clip without words is refused", lambda: S.batch(project="caps", steps=[
+    {"tool": "captions", "action": "add", "args": {"clip": "v0:0"}}]), "err")
+run("N12", "captions", "remove a caption track", lambda: S.captions(action="remove", project="caps", track="t1"), "ok")
+run("N13", "captions", "list styles", lambda: S.captions(action="styles"), "ok", lambda o: None if len(o["styles"]) == 5 else "styles")
+for cid, d, kw in [("N14", "no source of words", dict()),
+                   ("N15", "words and srt together", dict(words=W3, srt=str(srt))),
+                   ("N16", "unknown style", dict(words=W3, style="fancy")),
+                   ("N17", "words that aren't a list", dict(words="hello world")),
+                   ("N18", "end before start", dict(words=[{"w": "x", "s": 5, "e": 1}])),
+                   ("N19", "words with only blanks", dict(words=[{"w": " ", "s": 0, "e": 1}])),
+                   ("N20", "words_per_caption 0", dict(words=W3, words_per_caption=0)),
+                   ("N21", "a video given as srt", dict(srt=M("base.mp4"))),
+                   ("N22", "relative srt path", dict(srt="subs.srt")),
+                   ("N23", "empty srt", dict(srt=str(EMPTY_SRT))),
+                   ("N24", "silent video as the clip to caption", dict(clip="v0:0")),
+                   ("N25", "unknown font", dict(words=W3, font="NoSuchFont")),
+                   ("N26", "negative start", dict(words=W3, start=-2))]:
+    run(cid, "captions", d, lambda kw=kw: S.captions(action="add", project="caps", **kw), "err")
+run("N27", "captions", "remove on a video track", lambda: S.captions(action="remove", project="caps", track="v0"), "err")
+run("N28", "captions", "unknown action", lambda: S.captions(action="zap", project="caps"), "err")
+run("N29", "captions", "English-only model with another language", lambda: S.captions(action="transcribe", path=M("music.mp3"), model="base.en", language="ur"), "err")
+if SPEECH_SRC.exists():
+    sp = MEDIA / "speech ü.wav"; _sh.copy(SPEECH_SRC, sp)
+    run("N30", "captions", "transcribe real speech", lambda: S.captions(action="transcribe", path=str(sp)), "ok",
+        lambda o: None if len(o["words"]) > 8 and not o["cached"] else "few words")
+    run("N31", "captions", "transcribe again is cached", lambda: S.captions(action="transcribe", path=str(sp)), "ok",
+        lambda o: None if o["cached"] else "not cached")
+    S.timeline(action="add", project="caps", path=str(sp), start=3, source_in=0.5, speed=1.25)
+    N32_FIRST = [0, 0]
+    def n32():
+        r = S.captions(action="add", project="caps", clip="a0:0"); o = json.loads(r)
+        if "error" not in o:
+            N32_FIRST[:] = [o["first"][0]["start"], o["last"]["end"]]
+        return r
+    run("N32", "captions", "caption a trimmed, sped-up voice clip: captions stay inside the clip", n32, "ok",
+        lambda o: no_overlap(o) or (None if o["first"][0]["start"] >= 2.9 and o["last"]["end"] <= 7.3 + 0.001
+                                    else f"{o['first'][0]} .. {o['last']}"))
+    run("N33", "captions", "transcribe a clip by id", lambda: S.captions(action="transcribe", project="caps", clip="a0:0"), "ok")
+    def fixed_words():
+        r = json.loads(S.captions(action="transcribe", project="caps", clip="a0:0"))
+        ws = r["words"]; ws[1] = dict(ws[1], w="EDUCATION-FIXED")
+        return S.captions(action="add", project="caps", clip="a0:0", words=ws)
+    run("N39", "captions", "corrected words passed back with the same clip keep the clip's timing", fixed_words, "ok",
+        lambda o: None if abs(o["first"][0]["start"] - N32_FIRST[0]) < 0.001 and abs(o["last"]["end"] - N32_FIRST[1]) < 0.001
+        and "FIXED" in json.dumps(o) else f"{o['first'][0]} .. {o['last']} vs {N32_FIRST}")
+    run("N40", "captions", "batch: corrected words + clip placed like the direct call", lambda: S.batch(project="caps", steps=[
+        {"tool": "captions", "action": "add", "args": {"clip": "a0:0", "words": json.loads(S.captions(
+            action="transcribe", project="caps", clip="a0:0"))["words"]}}]), "ok",
+        lambda o: None if abs(o["steps"][0]["first"][0]["start"] - N32_FIRST[0]) < 0.001 else "batch timing differs")
+else:
+    for cid, d in [("N30", "transcribe real speech"), ("N31", "transcribe again is cached"),
+                   ("N32", "caption a trimmed, sped-up voice clip"), ("N33", "transcribe a clip by id"),
+                   ("N39", "corrected words with the same clip"), ("N40", "batch with corrected words + clip")]:
+        results.append({"id": cid, "area": "captions", "scenario": d, "expect": "ok", "got": "skip", "verdict": "SKIP",
+                        "ms": 0, "detail": f"speech sample not found: {SPEECH_SRC}"})
+os.environ["CAPCUT_WHISPER_PYTHON"] = str(WORK / "no-python.exe")
+run("N34", "captions", "faster-whisper not installed", lambda: S.captions(action="transcribe", path=M("music.mp3")), "err",
+    lambda o: None if "faster-whisper" in o["error"] and "words=" in o["error"] else "no install hint")
+del os.environ["CAPCUT_WHISPER_PYTHON"]
+
+tot = {v: sum(r["verdict"] == v for r in results) for v in ("PASS", "FAIL", "CRASH", "SKIP")}
 observed = [r["id"] for r in results if r["expect"] == "any"]
 print("TOTAL", len(results), tot, f"| asserted {len(results) - len(observed)}, observed only {len(observed)}: {', '.join(observed)}")
 for r in results:

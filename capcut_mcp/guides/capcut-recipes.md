@@ -8,8 +8,8 @@ Ways to do common edits with these tools. Use, adapt or ignore.
   (start later in the clip).
 - **Start close, then reveal:** motion hold (scale 1.7, focus, end 1.0) + motion pull_out (start 1.0).
 - **Photo slideshow:** images on the main track + motion ken_burns on each, Mix transitions between a few.
-- **Captions from a voiceover:** transcribe with word timings, group into 1-3 word chunks, text add each chunk
-  in one batch call on its own text track.
+- **Captions from a voiceover:** captions add clip='a0:0' (transcribes, chunks, syncs, styles). To fix words
+  first: captions transcribe clip=..., correct the text, then captions add words=[...] with the same clip=.
 - **Ducking music under voice:** audio keyframe on the music clip: 1.0 before the voice, ~0.25 during, back up after.
 - **Framed screen recording:** pre-compose the window, background and shadow into a new video with ffmpeg,
   then edit that video (never overwrite the original).

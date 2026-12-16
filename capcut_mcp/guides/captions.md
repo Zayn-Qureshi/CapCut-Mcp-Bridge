@@ -13,5 +13,8 @@ Tips, not rules.
 - **Emphasis:** highlight only key words (a colour or scale pop), not every line, or nothing stands out.
 - **Consistency:** one style for all captions; vary only the emphasis.
 - **Accessibility:** captions help viewers watching without sound; keep them accurate to what is said.
-- With the CapCut MCP: text add (size ~10-14 for punchy captions, y around -0.6 to -0.8), a short intro
-  animation (Pop Up ~0.1-0.15 s), and keep captions on their own text track.
+- With the CapCut MCP: the captions tool transcribes (or takes your words/.srt), chunks and syncs them, with
+  presets (punchy, clean, minimal, bold_yellow) you can override. By hand: text add (size ~10-14 for punchy
+  captions, y around -0.6 to -0.8), a short intro animation (Pop Up ~0.1-0.15 s), on their own text track.
+- Check names and jargon after transcribing (captions transcribe returns the words; fix them and
+  pass them back with words=... and the same clip=, which places them where that clip plays).

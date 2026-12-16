@@ -24,7 +24,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from . import catalog as cat
-from . import config, edit, exports, guides, learn as lrn, motion as mo, timeline as tl, visual as vis
+from . import captions as cap, config, edit, exports, guides, learn as lrn, motion as mo, timeline as tl, visual as vis
 from .project import CapCutError, Project, create_project, list_projects, RATIOS
 
 mcp = MCPServer("capcut", instructions=__doc__)
@@ -67,6 +67,8 @@ EDIT_ACTIONS = {
     ("motion", "hold"): mo.hold,
     ("motion", "move"): mo.move,
     ("motion", "clear"): mo.clear,
+    ("captions", "add"): cap.add,
+    ("captions", "remove"): cap.remove,
 }
 
 
@@ -314,6 +316,83 @@ def motion(action: str, project: str, clip: str, focus: list | str | None = None
 
 @mcp.tool()
 @_guard
+def captions(action: str, project: str | None = None, clip: str | None = None, path: str | None = None,
+             words: list | str | None = None, srt: str | None = None, start: str | float | None = None,
+             language: str | None = None, model: str | None = None, style: str | None = None,
+             words_per_caption: int | None = None, max_chars: int | None = None, uppercase: bool | None = None,
+             highlight: list | str | None = None, highlight_color: str | None = None, animation: str | None = None,
+             animation_duration: float | None = None, track: str | None = None, lead: float | None = None,
+             hold: float | None = None, min_duration: float | None = None, size: float | None = None,
+             bold: bool | None = None, color: str | None = None, outline_color: str | None = None,
+             outline_width: float | None = None, background_color: str | None = None,
+             background_alpha: float | None = None, shadow: bool | None = None, font: str | None = None,
+             x: float | None = None, y: float | None = None, align: int | None = None,
+             letter_spacing: int | None = None) -> str:
+    """Word-synced captions from speech.
+    action:
+    - add: project + ONE source of words:
+        clip='v0:0' (a video/audio clip in the project: transcribed, and only words inside the clip's trimmed
+          part are used, placed where the clip sits, speed included), or
+        path=<file> + start (where the file's time 0 sits on the timeline; default 0): transcribed, or
+        words=[{'w':'Hello','s':0.12,'e':0.40}, ...] (seconds, your own timings) + start, or
+        srt=<.srt/.vtt file> + start.
+      Captions go on a new text track (or track='t1'), one clip per caption, so they can be edited one by one.
+      style: punchy (default) | clean | minimal | bold_yellow | none (see action='styles'). Presets are only
+      To fix words first: transcribe with the same clip, correct them, then add with words=... AND the same
+      clip= (the words are in the media's own time; clip= places them where the clip plays).
+      Presets are only
+      starting points: words_per_caption, max_chars, uppercase, animation ('' for none), size, color, font,
+      outline_color, background_color, y and the other text settings override them.
+      highlight=['fast','free'] colours captions containing those words (highlight_color).
+      lead = seconds a caption appears before its first word (0.05); hold = max seconds it stays after the last
+      word (0.6); min_duration (0.35).
+    - transcribe: clip (+project) or path -> the words with timings, to read, edit, or pass back as words.
+      language 'en' (default) | 'auto' | 'ur' | 'es' ...; model base.en (English default) | base | small ...
+      For speech that isn't English, pass language='auto' or its code: the default English model would
+      return confident English gibberish, without an error.
+      Needs faster-whisper on this PC; results are cached, so a second call is instant.
+    - styles: the presets.
+    - remove: project + track='t1' -> delete every caption on that text track."""
+    if action == "styles":
+        return _ok(cap.styles())
+    if action == "transcribe":
+        if clip:
+            if not project:
+                raise CapCutError("Give the project the clip is in (or a path instead of a clip).")
+            src = cap.source_of(Project.open(project).load(), clip)
+            r = cap.transcribe(src["path"], language or "en", model)
+            a, b = src["src_in"], src["src_in"] + src["src_len"]
+            ws = [w for w in r["words"] if w["s"] < b and w["e"] > a]
+            return _ok({**r, "words": ws, "clip_part": [a, b], "text": " ".join(w["w"] for w in ws)})
+        if not path:
+            raise CapCutError("Give a clip (with project) or a path to transcribe.")
+        r = cap.transcribe(path, language or "en", model)
+        return _ok({**r, "text": " ".join(w["w"] for w in r["words"])})
+    if action not in ("add", "remove"):
+        raise CapCutError("Unknown action for captions. Actions: add, transcribe, styles, remove")
+    if not project:
+        raise CapCutError("Give the project to add captions to.")
+    args = {k: v for k, v in locals().items()
+            if k not in ("action", "project", "clip", "path", "language", "model") and v is not None}
+    if action == "add" and words is None and not srt:
+        if clip:
+            args["source"] = cap.source_of(Project.open(project).load(), clip)
+            r = cap.transcribe(args["source"]["path"], language or "en", model)
+        elif path:
+            r = cap.transcribe(path, language or "en", model)
+        else:
+            raise CapCutError("Give a clip or path to transcribe, or words=[...] / srt=<file> with timings.")
+        args["words"] = r["words"]
+        if not r["words"]:
+            raise CapCutError("No speech was found to caption (silent, music only, or another language? "
+                              "Try language='auto').")
+    elif action == "add" and clip:
+        args["source"] = cap.source_of(Project.open(project).load(), clip)
+    return _run(project, "captions", action, args)
+
+
+@mcp.tool()
+@_guard
 def guide(topic: str | None = None) -> str:
     """Optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, screen
     recordings, genres, checks). Reference material only: use whatever helps, ignore the rest; your own
@@ -385,14 +464,23 @@ def batch(project: str, steps: list[dict]) -> str:
                               "\"args\": {\"text\": \"Hi\"}}. Nothing was saved.")
         if (step.get("tool"), step.get("action")) not in EDIT_ACTIONS:
             raise CapCutError(f"Step {i}: unknown {step.get('tool')}.{step.get('action')}. Nothing was saved.")
+        a = step.get("args") or {}
+        if step.get("tool") == "captions" and ("path" in a or "source" in a or
+                                               (step.get("action") == "add" and "clip" in a and
+                                                a.get("words") is None and not a.get("srt"))):
+            raise CapCutError(f"Step {i}: captions in a batch need words=[...] or srt=<file> (plus clip= to place "
+                              "them on a clip). Transcribe first with captions(action='transcribe'), or call "
+                              "captions(action='add') on its own. Nothing was saved.")
     proj = Project.open(project)
     with proj.edit_lock():
         proj.ensure_writable()
         content = proj.load()
         results = []
         for i, step in enumerate(steps):
-            tool, action, args = step.get("tool"), step.get("action"), step.get("args") or {}
+            tool, action, args = step.get("tool"), step.get("action"), dict(step.get("args") or {})
             try:
+                if tool == "captions" and action == "add" and args.get("clip"):
+                    args["source"] = cap.source_of(content, args.pop("clip"))
                 results.append(_call(EDIT_ACTIONS[(tool, action)], content, args))
             except (CapCutError, ValueError, TypeError) as e:
                 raise CapCutError(f"Step {i} ({tool}.{action}) failed: {e}. Nothing was saved.")

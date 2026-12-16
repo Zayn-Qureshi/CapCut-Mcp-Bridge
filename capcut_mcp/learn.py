@@ -18,7 +18,7 @@ import uuid
 
 from . import config
 from .project import CapCutError, Project, _read_json, _write_json
-from .timeline import (US, find_segment, fmt, material_index, pick_track, snap_len, snap_start, to_us,
+from .timeline import (find_segment, fmt, pick_track, snap_len, snap_start, to_us,
                        track_label, check_free)
 
 LEARNED = config.DATA_DIR / "learned.json"

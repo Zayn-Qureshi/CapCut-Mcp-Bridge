@@ -2,11 +2,6 @@
 __pycache__/
 *.pyc
 *.mcp-tmp
-# local research data: contains machine paths/device ids and test media
-research/reference/
-research/testmedia/
-research/slice_written.json
-research/phase1_written.json
-_scratch_copy/
-research/phase2_written.json
 *.egg-info/
+# local test media
+research/testmedia/

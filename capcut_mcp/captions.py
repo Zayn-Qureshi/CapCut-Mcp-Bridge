@@ -19,7 +19,7 @@ from . import config, edit
 from . import timeline as tl
 from . import visual as vis
 from .project import CapCutError
-from .timeline import US, find_segment, fmt, material_index, need
+from .timeline import US, find_segment, material_index, need
 
 STYLES = {
     "punchy": dict(size=13, bold=True, uppercase=True, color="#FFFFFF", outline_color="#000000", outline_width=40,

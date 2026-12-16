@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import copy
 import json
-import uuid
-from pathlib import Path
 
 from . import catalog as cat
 from . import learn as lrn

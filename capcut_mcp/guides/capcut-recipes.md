@@ -8,6 +8,8 @@ Ways to do common edits with these tools. Use, adapt or ignore.
   (start later in the clip).
 - **Start close, then reveal:** motion hold (scale 1.7, focus, end 1.0) + motion pull_out (start 1.0).
 - **Photo slideshow:** images on the main track + motion ken_burns on each, Mix transitions between a few.
+- **Edit like earlier videos:** style learn name='my reels' projects=[...] (or videos=[...]), then style show to
+  read the pacing, motion and type it found, and captions style='my reels' to copy the caption look.
 - **Voiceover from a script:** voiceover add lines=[{'text': ..., 'at': 'v0:0', 'fit': true}, ...] captions=true:
   one line per shot, paced to fit, levelled, captioned. voiceover voices lists the voices.
 - **Captions from a voiceover:** captions add clip='a0:0' (transcribes, chunks, syncs, styles). To fix words

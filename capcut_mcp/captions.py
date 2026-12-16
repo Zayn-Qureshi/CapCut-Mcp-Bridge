@@ -256,8 +256,31 @@ def add(content, words=None, srt=None, clip=None, start=None, style="punchy", wo
     need(words is not None or srt, "Give words=[...] with timings, srt=<file>, or a clip/path to transcribe.")
     need(words is None or not srt, "Give either words or srt, not both.")
     key = str(style or "punchy").strip().lower().replace("-", "_").replace(" ", "_")
-    need(key in STYLES, f"Unknown style '{style}'. Styles: {', '.join(STYLES)}")
-    st = {k: v for k, v in STYLES[key].items() if k != "about"}
+    if key in STYLES:
+        st = {k: v for k, v in STYLES[key].items() if k != "about"}
+    else:  # a style learned from reference edits (style tool)
+        from . import style as learned_styles
+        st = learned_styles.caption_settings(str(style))
+        if st is None:
+            have = [x["name"] for x in learned_styles.listing()["styles"]]
+            raise CapCutError(f"Unknown style '{style}'. Styles: {', '.join(STYLES)}"
+                              + (f"; learned: {', '.join(have)}" if have else ""))
+        key = str(style).strip()
+        if st.get("font"):
+            try:
+                tl.eng.Font_type.from_name(st["font"])
+            except Exception:
+                st.pop("font")  # a font CapCut's catalog doesn't offer: keep the default font
+        if st.get("animation"):
+            for cand in (st["animation"], st["animation"].replace(" ", "_")):
+                try:
+                    vis._resolve(["text_intro"], cand)
+                    st["animation"] = cand
+                    break
+                except CapCutError:
+                    continue
+            else:
+                st["animation"] = None
     given = dict(size=size, bold=bold, color=color, outline_color=outline_color, outline_width=outline_width,
                  background_color=background_color, background_alpha=background_alpha, shadow=shadow, font=font,
                  x=x, y=y, align=align, letter_spacing=letter_spacing)

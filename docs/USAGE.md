@@ -30,7 +30,7 @@ It never clicks or types in CapCut. You open projects, press Export and use CapC
 
 Every change is undoable: *"undo the last change in reel_01"* or *"show the undo points"*.
 
-## Tools (14)
+## Tools (15)
 
 | Tool | What it does |
 |---|---|
@@ -42,6 +42,7 @@ Every change is undoable: *"undo the last change in reel_01"* or *"show the undo
 | `motion` | camera moves: push in, pull out, pan, Ken Burns, hold, or any move; eased, kept inside the frame, chainable on one clip |
 | `captions` | word-synced captions from a clip or file (transcribed with faster-whisper, cached), from your own word timings, or from an .srt/.vtt; presets punchy, clean, minimal, bold_yellow, none, all overridable; highlight words; remove a caption track |
 | `voiceover` | narration from a script with Kokoro TTS (free, offline): 54 voices in 9 languages, lines placed at times or on clips and fitted to their length, loudness levelled, optional word-synced captions spelt like the script; lines are reused instead of remade |
+| `style` | learn an editing style from reference CapCut projects (exact) or finished videos (estimated pacing, loudness, a contact sheet to look at): pacing, speed-ups, camera moves, caption and title look, transitions, looks, sound. Kept as a named profile; captions can copy its caption look; notes can be added |
 | `guide` | optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, screen recordings, genres, checks, recipes). Reference only: the AI decides whether to use it |
 | `learn` | teach a CapCut feature by doing it once in CapCut (start, then do it in CapCut, Back to home, then finish) |
 | `catalog` | search transitions, effects, animations, fonts, masks, voice effects and learned items by name |

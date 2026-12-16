@@ -2,7 +2,7 @@
 
 The QA pass before building the CapCut-Bridge app. It checks what different people, PCs and inputs throw at the MCP.
 
-- **Suite:** `tests/test_qa_scenarios.py`, 280 scenarios.
+- **Suite:** `tests/test_qa_scenarios.py`, 306 scenarios.
 - **Isolation:** it runs in its own drafts and data folders, whose paths contain spaces and Unicode. Real projects are never touched.
 - **Media:** it generates its own test media with ffmpeg.
 - **Run it:** `.venv/Scripts/python -I tests/test_qa_scenarios.py`. It exits with 0 only when nothing fails.
@@ -10,14 +10,14 @@ The QA pass before building the CapCut-Bridge app. It checks what different peop
 | Run | Pass | Fail | Crash |
 |---|---|---|---|
 | First run (before fixes) | 150 | 26 | 5 |
-| After fixes (+ motion, guides, captions, voiceover) | **280** | **0** | **0** |
+| After fixes (+ motion, guides, captions, voiceover, style) | **306** | **0** | **0** |
 
 **What the verdicts mean:**
 - **Fail:** wrong behaviour, such as an invalid value accepted or a misleading message.
 - **Crash:** an unhandled Python exception that reached the user as a raw stack trace.
 
 **What counts as a pass:**
-- **274 scenarios assert one exact outcome**, either success or a specific error, and some also check the message or the saved data.
+- **300 scenarios assert one exact outcome**, either success or a specific error, and some also check the message or the saved data.
 - **6 only record what happens**, because more than one outcome is reasonable: B16, B17, C30, D12, D21 and E2 (odd sizes, 8K, a 10-hour start, 720° rotation, an image replacing a video, 5,000-character text).
 
 The first run had 185 scenarios; one more (E22, a background colour given by name) was added afterwards. The four original suites (`test_phase1`, `test_phase2` + learn, `test_phase3`, `test_slice`) still pass.
@@ -41,6 +41,7 @@ The first run had 185 scenarios; one more (E22, a background colour given by nam
 | Exports | 9 | nothing exported; a missing file; a non-video file; frames 500 and −3; an export with no audio; a folder that doesn't exist |
 | Catalog / learn | 8 | unknown kind; limit 0 and 100,000; negative offset; Unicode search; learn misuse |
 | Security | 4 | `..\` and absolute paths as project names; a system file as media |
+| Style | 26 | highlight colour more common than the base (not swapped); captions without outlines; footage above a background picture; replacing a profile; Windows device names; a reference project with known pacing, speed-ups, zooms, transition and captions learned exactly; a video with known cuts; project and video together; captions copying a learned look; styles without captions; bad names (../), missing projects, audio as video, thresholds, notes, list/show/remove |
 | Voiceover | 28 | measured pauses (no gap over 0.25 s) and loudness (about -16 LUFS); times written as mm:ss.ms; a new voiceover following the last voice, not the music; a line made with script-spelt word timings; reuse instead of remaking; fitting to a length; a line too long to fit gets a note; lines on clips with captions (no caption collisions between lines); overlap on a track; Kokoro missing; unknown or mixed-language voices; bad loudness, pauses, speed, folder, sizes; voiceover inside batch. Generation cases show as SKIP on a PC without Kokoro |
 | Captions | 40 | real speech transcribed and cached; a trimmed, sped-up voice clip captioned only inside the clip; word timings, JSON-string words, .srt with tags, .vtt; every style; overrides; highlight words; no overlaps; silent video, non-subtitle files, bad timings, English-only model with another language, faster-whisper missing; corrected words placed back on the clip; captions inside batch; .vtt without hours. Speech cases show as SKIP on a PC without the sample file |
 | Motion and guides | 26 | moves stored in source time on trimmed and sped-up clips; corner zooms kept inside the frame; chained moves; text and photo clips; picture-in-picture overlays keep their placement; bad focus, ease, range, steps, misspelt arguments; guide topics, unknown topics, and the server never pushing rules |
@@ -108,6 +109,7 @@ The first run had 185 scenarios; one more (E22, a background colour given by nam
 - **Custom drafts location:** tested through `CAPCUT_DRAFTS_DIR`. CapCut's own *Settings > Projects > location* is read from its config, but that wasn't exercised against a real moved folder.
 - **Windows setups:** other Windows languages, OneDrive Known Folder Move, non-admin accounts, and antivirus scanning new files. The PermissionError path is covered, but the real tools weren't.
 - **Scale:** very large projects (thousands of clips) and very long media.
+- **Style from videos:** cut detection was checked on this PC's 1215 export: it finds about half the cuts of a screen recording (shots that look alike), so video pacing is labelled an estimate; ordinary footage with real scene changes is detected reliably (P6). Fonts, colours and grade from videos are left to the AI looking at the contact sheet.
 - **Voiceover on other PCs:** Kokoro needs a one-time setup (a Python venv, two model files of about 340 MB); the tool explains how when it's missing. Only English voices were listened to. The other languages' voices come from the same pack but weren't checked by ear.
 - **Captions on other PCs:** transcription was tested with faster-whisper's English `base.en` model on this PC's CPU. Other languages need the multilingual model, which downloads on first use (about 140 MB). Long files take minutes, and some MCP clients may time out on one long call: transcribe once (it's cached), then add.
 - **CapCut Pro items:** the MCP flags them (`pro: true`). Export behaviour without Pro depends on CapCut.

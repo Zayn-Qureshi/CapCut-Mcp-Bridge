@@ -25,7 +25,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from . import catalog as cat
-from . import captions as cap, voiceover as vo, config, edit, exports, guides, learn as lrn, motion as mo, timeline as tl, visual as vis
+from . import captions as cap, style as sty, voiceover as vo, config, edit, exports, guides, learn as lrn, motion as mo, timeline as tl, visual as vis
 from .project import CapCutError, Project, create_project, list_projects, RATIOS
 
 mcp = MCPServer("capcut", instructions=__doc__)
@@ -339,15 +339,15 @@ def captions(action: str, project: str | None = None, clip: str | None = None, p
         words=[{'w':'Hello','s':0.12,'e':0.40}, ...] (seconds, your own timings) + start, or
         srt=<.srt/.vtt file> + start.
       Captions go on a new text track (or track='t1'), one clip per caption, so they can be edited one by one.
-      style: punchy (default) | clean | minimal | bold_yellow | none (see action='styles'). Presets are only
-      To fix words first: transcribe with the same clip, correct them, then add with words=... AND the same
-      clip= (the words are in the media's own time; clip= places them where the clip plays).
-      Presets are only
-      starting points: words_per_caption, max_chars, uppercase, animation ('' for none), size, color, font,
+      style: punchy (default) | clean | minimal | bold_yellow | none (see action='styles'), or the name of a
+      style learned with the style tool (copies its caption look). Presets are only starting points:
+      words_per_caption, max_chars, uppercase, animation ('' for none), size, color, font,
       outline_color, background_color, y and the other text settings override them.
       highlight=['fast','free'] colours captions containing those words (highlight_color).
       lead = seconds a caption appears before its first word (0.05); hold = max seconds it stays after the last
       word (0.6); min_duration (0.35).
+      To fix words first: transcribe with the same clip, correct them, then add with words=... AND the same
+      clip= (the words are in the media's own time; clip= places them where the clip plays).
     - transcribe: clip (+project) or path -> the words with timings, to read, edit, or pass back as words.
       language 'en' (default) | 'auto' | 'ur' | 'es' ...; model base.en (English default) | base | small ...
       For speech that isn't English, pass language='auto' or its code: the default English model would
@@ -400,7 +400,7 @@ def voiceover(action: str, project: str | None = None, text: str | None = None, 
               speed: float | None = None, pauses: str | None = None, lufs: float | None = None,
               folder: str | None = None, track: str | None = None, volume: float | None = None,
               captions: bool | None = None, caption_style: str | None = None, caption_track: str | None = None,
-              min_speed: float | None = None, max_speed: float | None = None) -> str:
+              caption_highlight: list | str | None = None, min_speed: float | None = None, max_speed: float | None = None) -> str:
     """Narration from a script, made on this PC with Kokoro TTS (free, offline), levelled for video.
     action:
     - voices: the installed voices by language (default am_liam; af_heart, bf_emma, ... ).
@@ -409,7 +409,8 @@ def voiceover(action: str, project: str | None = None, text: str | None = None, 
     - add: project + text (+ at = start seconds, default 0) or lines=[{'text': ..., 'at': 3.5 | 'v0:2',
       'fit': 4.2 | true, 'voice'?, 'speed'?}, ...]. 'at' can be a clip: the line starts with that clip, and
       fit=true sizes it to the clip's length. A line without 'at' follows the previous line (the first one follows the last voiceover already on the timeline, not music).
-      captions=true also adds word-synced captions (caption_style: punchy | clean | minimal | bold_yellow).
+      captions=true also adds word-synced captions (caption_style: punchy | clean | minimal | bold_yellow or a
+      learned style; caption_highlight=['word', ...] colours captions with those words).
     fit = seconds the line should last: a long line is sped up (to max_speed 1.3), a short one only slowed a
     little (min_speed 0.95) so it never drags; a note says when the text is too long, or leaves a long quiet gap. pauses: tight | natural (default) | slow.
     lufs: loudness (default -16). Files go to Videos/CapCut MCP voiceovers (or folder); the same line is
@@ -472,8 +473,51 @@ def voiceover(action: str, project: str | None = None, text: str | None = None, 
         items.append({**m, "at": round(start, 4)})
         prev_end = start + m["duration"]
     args = {"items": items, "track": track, "volume": volume, "captions": captions, "caption_style": caption_style,
-            "caption_track": caption_track}
+            "caption_track": caption_track, "caption_highlight": caption_highlight}
     return _run(project, "voiceover", "place", args)
+
+
+@mcp.tool()
+@_guard
+def style(action: str, name: str | None = None, projects: list | str | None = None, videos: list | str | None = None,
+          threshold: float | None = None, sheets: bool | None = None, text: str | None = None) -> str:
+    """Learn an editing style from reference edits and keep it as a named profile to edit the next videos by.
+    action:
+    - learn: name + projects=['CapCut project', ...] and/or videos=['C:\\...\\ref.mp4', ...].
+      From CapCut projects (exact): pacing (shot lengths, cuts per minute), speed-ups, camera moves (how often,
+      how far, how fast), caption and title look (font, size, colour, case, position, outline/box, animation,
+      words per caption), transitions, filters/effects, audio tracks.
+      From finished videos (estimated): pacing from detected cuts (threshold 0.05; lower finds more; cuts
+      between near-identical shots can be missed), format,
+      loudness, and a contact sheet image per video to look at for fonts, colours, framing and grade.
+    - list | show (name) | remove (name)
+    - note: name + text: add what you saw (e.g. 'warm grade, whip pans between scenes, emoji in captions').
+    Using a style: show it and follow what fits; captions(action='add', style='<name>') copies its caption look.
+    A profile describes the references; it never applies itself."""
+    if action == "list":
+        return _ok(sty.listing())
+    if action not in ("learn", "show", "note", "remove"):
+        raise CapCutError("Unknown action for style. Actions: learn, list, show, note, remove")
+    if not name:
+        raise CapCutError("Give the style a name, e.g. name='my reels'.")
+    for k, v in (("projects", projects), ("videos", videos)):
+        if isinstance(v, str) and v.strip().startswith("["):
+            try:
+                v = json.loads(v)
+            except ValueError:
+                raise CapCutError(f"{k} must be a list of names/paths.")
+            if k == "projects":
+                projects = v
+            else:
+                videos = v
+    if action == "learn":
+        return _ok(sty.learn(name, projects, videos, threshold if threshold is not None else 0.05,
+                             True if sheets is None else bool(sheets)))
+    if action == "show":
+        return _ok(sty.load(name))
+    if action == "note":
+        return _ok(sty.note(name, text))
+    return _ok(sty.remove(name))
 
 
 @mcp.tool()

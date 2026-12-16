@@ -606,6 +606,92 @@ run("O25", "voiceover", "voiceover inside a batch is refused clearly", lambda: S
     {"tool": "voiceover", "action": "place", "args": {"items": []}}]), "err",
     lambda o: None if "on its own" in o["error"] else "unclear")
 
+# ---------------- P. style ----------------
+# a reference project with a known style: 4 shots of 1.5 s, two sped up, zooms, punchy captions, a Mix transition
+mk("ref")
+for i in range(4):
+    S.timeline(action="add", project="ref", path=M("base.mp4"), source_in=0, source_out=1.5 * (2 if i % 2 else 1),
+               speed=2 if i % 2 else None)
+for i in range(4):
+    S.motion(action="push_in", project="ref", clip=f"v0:{i}", to_scale=1.5)
+S.visual(action="transition", project="ref", clip="v0:0", name="Mix")
+S.captions(action="add", project="ref", words=[{"w": w, "s": 0.3 * i, "e": 0.3 * i + 0.25} for i, w in
+           enumerate("one two three four five six seven eight nine".split())], style="punchy")
+def prof_ok(o):
+    p_ = o["pacing"]; c_ = o.get("captions") or {}
+    bad = []
+    if p_["shots"] != 4 or abs(p_["median_shot_s"] - 1.5) > 0.05: bad.append(f"pacing {p_}")
+    if o["speed"]["share_sped_up"] != 0.5 or o["speed"]["typical_fast_speed"] != 2.0: bad.append(f"speed {o['speed']}")
+    if o["motion"]["share_clips_with_moves"] != 1.0 or abs(o["motion"]["typical_zoom"] - 1.5) > 0.01: bad.append(f"motion {o['motion']}")
+    if not o["transitions"]["used"] or o["transitions"]["used"][0]["name"] != "Mix": bad.append(f"transitions {o['transitions']}")
+    if not (c_.get("uppercase") and c_.get("words_per_caption") == 3 and c_.get("font") == "Poppins_Bold" and c_.get("size") == 13):
+        bad.append(f"captions {c_}")
+    return "; ".join(bad) or None
+run("P1", "style", "learn from a CapCut project: pacing, speed, motion, transitions, caption look", lambda: S.style(
+    action="learn", name="Ref Style", projects=["ref"]), "ok", prof_ok)
+run("P2", "style", "list styles", lambda: S.style(action="list"), "ok", lambda o: None if o["styles"][0]["has_captions"] else "list")
+run("P3", "style", "show a style by name in another case", lambda: S.style(action="show", name="ref style"), "ok")
+run("P4", "style", "add a note", lambda: S.style(action="note", name="Ref Style", text="warm grade"), "ok",
+    lambda o: None if o["notes"] == ["warm grade"] else "note")
+mk("use-style")
+def copied(o):
+    c_ = content("use-style"); m_ = next(m for m in c_["materials"]["texts"]); b_ = json.loads(m_["content"])["styles"][0]
+    anims = [a for x in c_["materials"].get("material_animations", []) for a in x["animations"]]
+    ok_ = o["first"][0]["text"].isupper() and "Poppins" in (b_.get("font") or {}).get("path", "") and b_.get("strokes") \
+        and any(a["type"] == "in" for a in anims)
+    return None if ok_ else f"font {(b_.get('font') or {}).get('path')}, strokes {bool(b_.get('strokes'))}, anims {len(anims)}"
+run("P5", "style", "captions in a learned style copy its look: case, font, outline, pop-in", lambda: S.captions(
+    action="add", project="use-style", words=W3, style="Ref Style"), "ok", copied)
+# a video with 3 clear cuts (colour changes every 1 s)
+cutvid = MEDIA / "cuts.mp4"
+import subprocess as _sp
+_sp.run([config_ff, "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=320x240:d=1", "-f", "lavfi", "-i", "color=c=blue:s=320x240:d=1",
+         "-f", "lavfi", "-i", "color=c=green:s=320x240:d=1", "-f", "lavfi", "-i", "color=c=white:s=320x240:d=1", "-filter_complex",
+         "[0][1][2][3]concat=n=4:v=1:a=0", "-r", "30", str(cutvid)], check=True)
+run("P6", "style", "learn from a video: cuts found, contact sheet made", lambda: S.style(action="learn", name="vid", videos=[str(cutvid)]), "ok",
+    lambda o: None if o["pacing"]["shots"] == 4 and o["contact_sheets"] and Path(o["contact_sheets"][0]).exists() else f"{o['pacing']}")
+run("P7", "style", "learn from a project and a video together", lambda: S.style(action="learn", name="mix", projects=["ref"], videos=[str(cutvid)]), "ok",
+    lambda o: None if o["pacing"]["shots"] == 8 and "captions" in o else f"{o['pacing']}")
+for cid, d, kw, e in [("P8", "no references", dict(action="learn", name="x"), "err"),
+                      ("P9", "project that doesn't exist", dict(action="learn", name="x", projects=["nope"]), "err"),
+                      ("P10", "a name with ../", dict(action="learn", name="../evil", projects=["ref"]), "err"),
+                      ("P11", "an audio file as a video", dict(action="learn", name="x", videos=[M("music.mp3")]), "err"),
+                      ("P12", "a relative video path", dict(action="learn", name="x", videos=["clip.mp4"]), "err"),
+                      ("P13", "threshold 5", dict(action="learn", name="x", projects=["ref"], threshold=5), "err"),
+                      ("P14", "show a style that doesn't exist", dict(action="show", name="nope"), "err"),
+                      ("P15", "note without text", dict(action="note", name="Ref Style"), "err"),
+                      ("P16", "unknown action", dict(action="zap", name="x"), "err"),
+                      ("P17", "projects as a JSON string", dict(action="learn", name="j", projects='["ref"]'), "ok"),
+                      ("P18", "remove a style", dict(action="remove", name="j"), "ok"),
+                      ("P19", "remove it again", dict(action="remove", name="j"), "err")]:
+    run(cid, "style", d, lambda kw=kw: S.style(**kw), e)
+# more highlighted captions than plain ones: the plain colour must still be the base
+mk("hl-ref")
+S.captions(action="add", project="hl-ref", words=[{"w": w, "s": 0.3 * i, "e": 0.3 * i + 0.25} for i, w in
+           enumerate("aa bb cc dd ee ff gg hh ii jj kk ll".split())], style="punchy", words_per_caption=1,
+           highlight="aa bb cc dd ee ff gg", highlight_color="#3DDC97")
+run("P22", "style", "highlight colour more common than the base: base and highlight not swapped", lambda: S.style(
+    action="learn", name="hl", projects=["hl-ref"]), "ok",
+    lambda o: None if o["captions"]["color"] == "#FFFFFF" and o["captions"]["accent_colors"][0] == "#3DDC97" else f"{o['captions']}")
+mk("min-ref")
+S.captions(action="add", project="min-ref", words=[{"w": w, "s": 0.4 * i, "e": 0.4 * i + 0.3} for i, w in
+           enumerate("One. Two. Three. Four. Five.".split())], style="minimal")
+run("P23", "style", "captions without an outline aren't learned as outlined", lambda: S.style(action="learn", name="mn", projects=["min-ref"]), "ok",
+    lambda o: None if o["captions"]["outline"] is False else "outline wrongly detected")
+mk("plate-ref")
+S.timeline(action="add", project="plate-ref", path=M("still.png"), duration=6)
+for i in range(3):
+    S.timeline(action="add", project="plate-ref", path=M("base.mp4"), source_out=2, track="v1" if i else "new")
+run("P24", "style", "footage on an overlay above a background picture is the main track", lambda: S.style(
+    action="learn", name="plate", projects=["plate-ref"]), "ok", lambda o: None if o["pacing"]["shots"] == 3 else f"{o['pacing']}")
+run("P25", "style", "learning again under the same name says it replaced it", lambda: S.style(
+    action="learn", name="plate", projects=["plate-ref"]), "ok", lambda o: None if o.get("replaced") else "no replaced flag")
+run("P26", "style", "a Windows device name (con)", lambda: S.style(action="learn", name="con", projects=["ref"]), "err")
+run("P20", "style", "captions in a style without captions say so", lambda: S.captions(action="add", project="use-style",
+    words=W3, style="vid"), "err", lambda o: None if "no captions" in o["error"] else "unclear")
+run("P21", "style", "unknown caption style lists presets and learned styles", lambda: S.captions(action="add", project="use-style",
+    words=W3, style="nostyle"), "err", lambda o: None if "Ref Style" in o["error"] and "punchy" in o["error"] else "unclear")
+
 tot = {v: sum(r["verdict"] == v for r in results) for v in ("PASS", "FAIL", "CRASH", "SKIP")}
 observed = [r["id"] for r in results if r["expect"] == "any"]
 print("TOTAL", len(results), tot, f"| asserted {len(results) - len(observed)}, observed only {len(observed)}: {', '.join(observed)}")

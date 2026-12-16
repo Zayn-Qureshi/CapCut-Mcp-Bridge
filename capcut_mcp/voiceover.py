@@ -261,7 +261,7 @@ def make(lines: list[dict], voice: str | None = None, speed: float | None = None
 
 
 def place(content, items: list[dict], track=None, volume=None, captions=None, caption_style=None,
-          caption_track=None) -> dict:
+          caption_track=None, caption_highlight=None) -> dict:
     """Add made voice files at their times; optionally caption them with the script's own words."""
     placed, label, cap_label, n_caps = [], track, caption_track, 0
     for i, it in enumerate(items):
@@ -273,7 +273,7 @@ def place(content, items: list[dict], track=None, volume=None, captions=None, ca
         if captions:
             nxt = items[i + 1]["at"] - 0.05 if i + 1 < len(items) else None
             c = cap.add(content, words=it["words"], start=it["at"], style=caption_style or "punchy",
-                        track=cap_label, until=nxt)
+                        track=cap_label, until=nxt, highlight=caption_highlight)
             cap_label, n_caps = c["track"], n_caps + c["captions"]
         placed.append(p)
     return {"lines": placed, "track": label, **({"captions": n_caps, "caption_track": cap_label} if captions else {})}

@@ -523,6 +523,89 @@ run("N34", "captions", "faster-whisper not installed", lambda: S.captions(action
     lambda o: None if "faster-whisper" in o["error"] and "words=" in o["error"] else "no install hint")
 del os.environ["CAPCUT_WHISPER_PYTHON"]
 
+# ---------------- O. voiceover ----------------
+from capcut_mcp import voiceover as _vo
+from capcut_mcp import config as _cfg
+import re
+config_ff = _cfg.find_tool("ffmpeg")
+VOF = str(WORK / "voice files ü")
+mk("vo")
+for a_, b_ in ((0, 1.5), (1.5, 4)):
+    S.timeline(action="add", project="vo", path=M("base.mp4"), source_in=a_, source_out=b_)
+run("O1", "voiceover", "list voices", lambda: S.voiceover(action="voices"), "ok",
+    lambda o: None if o["voices"] and o["default"] else "no voices")
+if _vo._models() and _vo._python():
+    LINE = "Meet the RAG Assistant. It reads your PDFs, and answers in seconds."
+    def made_ok(o):
+        f = o["files"][0]
+        return None if Path(f["path"]).exists() and f["duration"] > 1 and f["aligned"] and f["words"][2]["w"] == "RAG" else f"{f}"
+    run("O2", "voiceover", "make a line: wav file, duration, script-spelt word timings", lambda: S.voiceover(
+        action="make", text=LINE, folder=VOF), "ok", made_ok)
+    t_ = {}
+    run("O3", "voiceover", "the same line again is reused, not remade", lambda: (t_.setdefault("t", time.time()),
+        S.voiceover(action="make", text=LINE, folder=VOF))[1], "ok",
+        lambda o: None if time.time() - t_["t"] < 2 else "remade")
+    run("O4", "voiceover", "fit a line to 3.4 s", lambda: S.voiceover(action="make", folder=VOF, lines=[
+        {"text": "Upload a document and ask it a question.", "fit": 3.4}]), "ok",
+        lambda o: None if abs(o["files"][0]["duration"] - 3.4) < 0.25 or o["files"][0].get("note") else f"{o['files'][0]['duration']}")
+    run("O5", "voiceover", "a line that can't fit gets a note, not a chipmunk voice", lambda: S.voiceover(action="make", folder=VOF,
+        lines=[{"text": "This sentence is much too long to be read in a single second.", "fit": 1.0}]), "ok",
+        lambda o: None if "Too long" in (o["files"][0].get("note") or "") and o["files"][0]["speed"] <= 1.3 else "no note")
+    run("O6", "voiceover", "add lines on clips (fit to clip) + one following, with captions", lambda: S.voiceover(
+        action="add", project="vo", folder=VOF, captions=True, lines=[
+            {"text": "Upload a document and ask it a question.", "at": "v0:1", "fit": True},
+            {"text": "Meet the RAG Assistant. It reads your PDFs, and answers in seconds."}]), "ok",
+        lambda o: None if abs(o["lines"][0]["start"] - 1.5) < 0.01 and o["lines"][1]["start"] > o["lines"][0]["end"]
+        and o["captions"] >= 4 else f"{o['lines']}")
+    run("O7", "voiceover", "a line overlapping another on the same track", lambda: S.voiceover(
+        action="add", project="vo", folder=VOF, text=LINE, at=2, track="a0"), "err")
+    mk("vo2"); S.timeline(action="add", project="vo2", path=M("music.mp3"))
+    run("O26", "voiceover", "'at' written as mm:ss.ms is a time, not a clip", lambda: S.voiceover(
+        action="add", project="vo2", folder=VOF, text="Upload a document and ask it a question.", at="00:01.5"), "ok",
+        lambda o: None if abs(o["lines"][0]["start"] - 1.5) < 0.01 else f"{o['lines'][0]['start']}")
+    run("O27", "voiceover", "a new voiceover with no time follows the last voice, not the music", lambda: S.voiceover(
+        action="add", project="vo2", folder=VOF, text=LINE), "ok",
+        lambda o: None if 1.5 < o["lines"][0]["start"] < 6 else f"starts at {o['lines'][0]['start']}")
+    def gaps(o):
+        import subprocess as sp_
+        f = o["files"][0]["path"]
+        r_ = sp_.run([config_ff, "-hide_banner", "-nostdin", "-i", f, "-af", "silencedetect=n=-40dB:d=0.25,ebur128=peak=true",
+                     "-f", "null", "-"], capture_output=True, text=True).stderr
+        long_gaps = re.findall(r"silence_duration: ([\d.]+)", r_)
+        lufs = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r_)[-1])
+        return None if not long_gaps and -17.5 < lufs < -14.5 else f"gaps {long_gaps}, loudness {lufs}"
+    run("O28", "voiceover", "default pauses: no gap over 0.25 s, loudness about -16 LUFS", lambda: S.voiceover(action="make", folder=VOF,
+        text="Every answer comes straight from your documents. Follow ups keep the context, so you can dig into anything."), "ok", gaps)
+    os.environ["CAPCUT_TTS_PYTHON"] = str(WORK / "no-python.exe")
+    run("O8", "voiceover", "Kokoro not installed (new line)", lambda: S.voiceover(action="make", folder=VOF, text="A brand new line."), "err",
+        lambda o: None if "Kokoro" in o["error"] and "timeline" in o["error"] else "no setup help")
+    del os.environ["CAPCUT_TTS_PYTHON"]
+    run("O9", "voiceover", "a voice that isn't in the pack", lambda: S.voiceover(action="make", folder=VOF, text="hi", voice="am_nobody"), "err")
+else:
+    for cid, d in [("O2", "make a line"), ("O3", "reuse"), ("O4", "fit"), ("O5", "can't-fit note"), ("O6", "add with captions"),
+                   ("O7", "overlap"), ("O8", "not installed"), ("O9", "unknown voice")]:
+        results.append({"id": cid, "area": "voiceover", "scenario": d, "expect": "ok", "got": "skip", "verdict": "SKIP",
+                        "ms": 0, "detail": "Kokoro TTS not installed on this PC"})
+for cid, d, kw in [("O10", "empty text", dict(action="make", text="")),
+                   ("O11", "voices of two languages in one call", dict(action="make", lines=[{"text": "a"}, {"text": "b", "voice": "ef_dora"}])),
+                   ("O12", "voice name that isn't a voice", dict(action="make", text="hi", voice="Liam!")),
+                   ("O13", "loudness +5", dict(action="make", text="hi", lufs=5)),
+                   ("O14", "unknown pauses", dict(action="make", text="hi", pauses="long")),
+                   ("O15", "fit=true without a clip", dict(action="add", project="vo", lines=[{"text": "x", "fit": True}])),
+                   ("O16", "at a clip that doesn't exist", dict(action="add", project="vo", text="x", at="v0:9")),
+                   ("O17", "relative folder", dict(action="make", text="x", folder="voices")),
+                   ("O18", "6000-character line", dict(action="make", text="word " * 1200)),
+                   ("O19", "add without a project", dict(action="add", text="x")),
+                   ("O20", "unknown action", dict(action="zap", text="x")),
+                   ("O21", "lines that aren't a list", dict(action="make", lines="hello")),
+                   ("O22", "text and lines together", dict(action="make", text="a", lines=[{"text": "b"}])),
+                   ("O23", "speed 5", dict(action="make", text="hi", speed=5)),
+                   ("O24", "min_speed above max_speed", dict(action="make", text="hi", min_speed=1.5, max_speed=1.0))]:
+    run(cid, "voiceover", d, lambda kw=kw: S.voiceover(**kw), "err")
+run("O25", "voiceover", "voiceover inside a batch is refused clearly", lambda: S.batch(project="vo", steps=[
+    {"tool": "voiceover", "action": "place", "args": {"items": []}}]), "err",
+    lambda o: None if "on its own" in o["error"] else "unclear")
+
 tot = {v: sum(r["verdict"] == v for r in results) for v in ("PASS", "FAIL", "CRASH", "SKIP")}
 observed = [r["id"] for r in results if r["expect"] == "any"]
 print("TOTAL", len(results), tot, f"| asserted {len(results) - len(observed)}, observed only {len(observed)}: {', '.join(observed)}")

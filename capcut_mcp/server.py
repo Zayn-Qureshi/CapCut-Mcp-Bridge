@@ -17,6 +17,7 @@ Optional editing tips are available through the guide tool if you want them.
 from __future__ import annotations
 
 import inspect
+import os
 import json
 import time
 from typing import Any
@@ -24,7 +25,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from . import catalog as cat
-from . import captions as cap, config, edit, exports, guides, learn as lrn, motion as mo, timeline as tl, visual as vis
+from . import captions as cap, voiceover as vo, config, edit, exports, guides, learn as lrn, motion as mo, timeline as tl, visual as vis
 from .project import CapCutError, Project, create_project, list_projects, RATIOS
 
 mcp = MCPServer("capcut", instructions=__doc__)
@@ -69,6 +70,7 @@ EDIT_ACTIONS = {
     ("motion", "clear"): mo.clear,
     ("captions", "add"): cap.add,
     ("captions", "remove"): cap.remove,
+    ("voiceover", "place"): vo.place,
 }
 
 
@@ -393,6 +395,89 @@ def captions(action: str, project: str | None = None, clip: str | None = None, p
 
 @mcp.tool()
 @_guard
+def voiceover(action: str, project: str | None = None, text: str | None = None, lines: list | str | None = None,
+              at: str | float | None = None, fit: float | bool | str | None = None, voice: str | None = None,
+              speed: float | None = None, pauses: str | None = None, lufs: float | None = None,
+              folder: str | None = None, track: str | None = None, volume: float | None = None,
+              captions: bool | None = None, caption_style: str | None = None, caption_track: str | None = None,
+              min_speed: float | None = None, max_speed: float | None = None) -> str:
+    """Narration from a script, made on this PC with Kokoro TTS (free, offline), levelled for video.
+    action:
+    - voices: the installed voices by language (default am_liam; af_heart, bf_emma, ... ).
+    - make: text (or lines) -> voice files with duration and word timings (aligned to your script, so
+      captions spell names exactly as written). Nothing is added to a project.
+    - add: project + text (+ at = start seconds, default 0) or lines=[{'text': ..., 'at': 3.5 | 'v0:2',
+      'fit': 4.2 | true, 'voice'?, 'speed'?}, ...]. 'at' can be a clip: the line starts with that clip, and
+      fit=true sizes it to the clip's length. A line without 'at' follows the previous line (the first one follows the last voiceover already on the timeline, not music).
+      captions=true also adds word-synced captions (caption_style: punchy | clean | minimal | bold_yellow).
+    fit = seconds the line should last: a long line is sped up (to max_speed 1.3), a short one only slowed a
+    little (min_speed 0.95) so it never drags; a note says when the text is too long, or leaves a long quiet gap. pauses: tight | natural (default) | slow.
+    lufs: loudness (default -16). Files go to Videos/CapCut MCP voiceovers (or folder); the same line is
+    reused instead of made again. All defaults are suggestions; pass what suits the video."""
+    if action == "voices":
+        return _ok(vo.voices())
+    if action not in ("add", "make"):
+        raise CapCutError("Unknown action for voiceover. Actions: add, make, voices")
+    if isinstance(lines, str):
+        try:
+            lines = json.loads(lines)
+        except ValueError:
+            raise CapCutError("lines must be a list like [{'text': 'Hello.', 'at': 0}, ...].")
+    if lines is not None and text:
+        raise CapCutError("Give either text or lines, not both.")
+    if lines is None:
+        if not text:
+            raise CapCutError("Give text, or lines=[{'text': ...}, ...].")
+        lines = [{"text": text, **({"at": at} if at is not None else {}), **({"fit": fit} if fit is not None else {})}]
+    if not isinstance(lines, list) or not all(isinstance(x, dict) for x in lines):
+        raise CapCutError("lines must be a list like [{'text': 'Hello.', 'at': 0}, ...].")
+    opts = dict(voice=voice, speed=speed, pauses=pauses, lufs=lufs, folder=folder)
+    if min_speed is not None:
+        opts["min_speed"] = min_speed
+    if max_speed is not None:
+        opts["max_speed"] = max_speed
+    if action == "make":
+        for ln in lines:
+            if isinstance(ln.get("fit"), (bool, str)):
+                raise CapCutError("In make, fit must be a number of seconds (fit to a clip needs action='add').")
+        made = vo.make(lines, **opts)
+        return _ok({"files": made})
+    if not project:
+        raise CapCutError("Give the project to add the voiceover to.")
+    proj = Project.open(project)
+    proj.ensure_writable()  # refuse now, not after making the audio
+    content = proj.load()
+    # where each line goes and how long it may run (a line without 'at' follows the previous, estimated later)
+    spots = []
+    for i, ln in enumerate(lines):
+        if ln.get("at") is not None:
+            spots.append(vo.resolve_at(content, ln, i, None))
+        elif isinstance(ln.get("fit"), (bool, str)) and str(ln.get("fit")).lower() not in ("false", ""):
+            raise CapCutError(f"lines[{i}] fit=true needs 'at' to be a clip (like 'v0:2') to fit to.")
+        else:
+            spots.append((None, ln.get("fit") or None))
+    # a voiceover with no time given follows the last voiceover already on the timeline (not music), instead of
+    # talking over it; our voice files are the ones with a .json sidecar next to them
+    mats = tl.material_index(content)
+    def is_voice(seg):
+        m = mats.get(seg.get("material_id"), (None, {}))[1] or {}
+        return bool(m.get("path")) and os.path.exists(str(m["path"]) + ".json")
+    audio_end = max((s_["target_timerange"]["start"] + s_["target_timerange"]["duration"]
+                     for t_ in content.get("tracks", []) if t_["type"] == "audio" for s_ in t_["segments"]
+                     if is_voice(s_)), default=0)
+    made = vo.make([{**ln, "fit": spots[i][1]} for i, ln in enumerate(lines)], **opts)
+    items, prev_end = [], (audio_end / 1e6 if audio_end and spots[0][0] is None else None)
+    for i, (m, (start, _)) in enumerate(zip(made, spots)):
+        start = start if start is not None else (prev_end + 0.15 if prev_end is not None else 0.0)
+        items.append({**m, "at": round(start, 4)})
+        prev_end = start + m["duration"]
+    args = {"items": items, "track": track, "volume": volume, "captions": captions, "caption_style": caption_style,
+            "caption_track": caption_track}
+    return _run(project, "voiceover", "place", args)
+
+
+@mcp.tool()
+@_guard
 def guide(topic: str | None = None) -> str:
     """Optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, screen
     recordings, genres, checks). Reference material only: use whatever helps, ignore the rest; your own
@@ -465,6 +550,9 @@ def batch(project: str, steps: list[dict]) -> str:
         if (step.get("tool"), step.get("action")) not in EDIT_ACTIONS:
             raise CapCutError(f"Step {i}: unknown {step.get('tool')}.{step.get('action')}. Nothing was saved.")
         a = step.get("args") or {}
+        if step.get("tool") == "voiceover":
+            raise CapCutError(f"Step {i}: voiceover can't run inside a batch (it has to make audio first). Call "
+                              "voiceover(action='add') on its own. Nothing was saved.")
         if step.get("tool") == "captions" and ("path" in a or "source" in a or
                                                (step.get("action") == "add" and "clip" in a and
                                                 a.get("words") is None and not a.get("srt"))):

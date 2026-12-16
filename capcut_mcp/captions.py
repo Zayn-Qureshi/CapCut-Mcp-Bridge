@@ -248,7 +248,7 @@ def source_of(content: dict, clip: str) -> dict:
 
 def add(content, words=None, srt=None, clip=None, start=None, style="punchy", words_per_caption=None,
         max_chars=None, uppercase=None, highlight=None, highlight_color=None, animation=None,
-        animation_duration=None, track=None, lead=0.05, hold=0.6, min_duration=0.35, source=None,
+        animation_duration=None, track=None, lead=0.05, hold=0.6, min_duration=0.35, source=None, until=None,
         size=None, bold=None, color=None, outline_color=None, outline_width=None, background_color=None,
         background_alpha=None, shadow=None, font=None, x=None, y=None, align=None, letter_spacing=None) -> dict:
     """Place captions. Times in `words`/`srt` are in the media's own time; they are moved to the timeline by
@@ -294,6 +294,8 @@ def add(content, words=None, srt=None, clip=None, start=None, style="punchy", wo
         need(off >= 0, "start can't be negative.")
         ws = [dict(w, s=w["s"] + off, e=w["e"] + off) for w in ws]
         limit = None
+    if until is not None:  # e.g. the next voiceover line starts here: don't run into its captions
+        limit = until if limit is None else min(limit, until)
     need(bool(ws), "No words fall inside that clip's part of the media (was it trimmed to a silent part?).")
     chunks = chunk(ws, wpc, mc)
 

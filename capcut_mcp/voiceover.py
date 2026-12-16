@@ -152,7 +152,6 @@ def voices() -> dict:
     names = []
     if m:
         try:
-            import numpy  # noqa: F401  (the voice pack is an .npz archive)
             import zipfile
             with zipfile.ZipFile(m[1]) as z:
                 names = sorted(n[:-4] for n in z.namelist() if n.endswith(".npy"))

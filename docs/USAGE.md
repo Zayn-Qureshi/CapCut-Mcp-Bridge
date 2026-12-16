@@ -3,7 +3,33 @@
 Lets Claude (or any MCP client) edit your CapCut desktop projects by writing their project files.
 It never clicks or types in CapCut. You open projects, press Export and use CapCut's AI features yourself.
 
-## Connected clients
+## CapCut-Bridge (the app)
+
+`CapCut-Bridge.exe` is this MCP packaged as one Windows program, like PowerBI-Bridge:
+
+- **Double-click it** to open the control panel. AI apps start the same exe and get the MCP server.
+- **Install** (in the panel, or `Install.cmd`) copies it to `%LOCALAPPDATA%\CapCut-Bridge\app`, without admin rights. It adds
+  Start menu and desktop shortcuts and a Settings > Apps entry with Uninstall, and adds it to every AI app found:
+  Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf and Gemini CLI. Each app's settings file is
+  backed up first. An old hand-written `capcut` entry (`python -m capcut_mcp`) is replaced, so tools never show up twice.
+- **Control panel pages:**
+  - Overview: CapCut, AI apps, setup, projects, styles, tools.
+  - Projects: open/closed state, exports, undo points with Restore.
+  - Styles: what each learned style found.
+  - Tools: read live from the server, so new tools appear by themselves.
+  - Editing guides.
+  - AI apps: Add, Update, Remove, Copy MCP JSON.
+  - Setup check: CapCut, projects folder, ffmpeg, voice tools, models, each with a fix.
+- The panel never clicks or types in CapCut. **Open CapCut** only starts the app.
+- **Command line:** `--panel [page]`, `--serve`, `--install [apps]`, `--uninstall [apps]`, `--uninstall-app`, `--doctor`,
+  `--selftest`, `--version`.
+- **Build:** `.venv\Scripts\python.exe -m pip install -e .[app]`, then `.venv\Scripts\python.exe build.py`. This puts
+  `dist\CapCut-Bridge\`, a zip and `SHA256SUMS.txt` in `dist\`. The build smoke-tests the exe: it must serve every tool
+  over MCP.
+- **Voice tools stay separate:** the optional Kokoro/Whisper venv in `~\.capcut-mcp\tools`. The exe runs it, and
+  never itself, for captions from speech and voiceover.
+
+## Connected clients (before the app)
 
 | Client | How it's registered | To pick it up |
 |---|---|---|
@@ -66,3 +92,8 @@ Every change is undoable: *"undo the last change in reel_01"* or *"show the undo
 .venv\Scripts\python -I tests\test_phase3.py
 ```
 They run on a temporary drafts folder and don't touch your CapCut projects.
+
+```powershell
+.venv\Scripts\python -I tests\test_qa_scenarios.py   # 306 user scenarios
+.venv\Scripts\python -I tests\test_bridge.py         # the app: registration in a fake home, setup check, panel, command line
+```

@@ -27,8 +27,12 @@ def find(project: str, folder: str | None = None) -> list[Path]:
     low = project.lower()
     hits = []
     for d in export_dirs(folder):
-        if d.is_dir():
-            hits += [p for p in d.iterdir() if p.suffix.lower() in MEDIA_EXT and p.stem.lower().startswith(low)]
+        if not d.is_dir():
+            continue
+        # CapCut saves each export in a folder named after the project (Videos\<project>\<project>.mp4)
+        for sub in [d] + [x for x in d.iterdir() if x.is_dir() and x.name.lower() == low]:
+            hits += [p for p in sub.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXT
+                     and p.stem.lower().startswith(low)]
     return sorted(hits, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
@@ -38,7 +42,7 @@ def _ffprobe(path: Path) -> dict:
         raise CapCutError("ffprobe not found. Install FFmpeg (winget install Gyan.FFmpeg).")
     out = subprocess.run([exe, "-v", "error", "-show_entries",
                           "format=duration,size,bit_rate:stream=codec_type,codec_name,width,height,r_frame_rate",
-                          "-of", "json", str(path)], capture_output=True, text=True, timeout=60)
+                          "-of", "json", str(path)], capture_output=True, text=True, timeout=60, creationflags=config.NO_WINDOW)
     if out.returncode != 0:
         return {}
     return json.loads(out.stdout or "{}")
@@ -49,7 +53,7 @@ def _audio_peak(path: Path) -> float | None:
     if not exe:
         return None
     out = subprocess.run([exe, "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "volumedetect", "-f", "null",
-                          "-"], capture_output=True, text=True, timeout=300)
+                          "-"], capture_output=True, text=True, timeout=300, creationflags=config.NO_WINDOW)
     for line in out.stderr.splitlines():
         if "max_volume:" in line:
             try:
@@ -72,7 +76,7 @@ def _contact_sheet(path: Path, duration: float, frames: int, project: str) -> st
     for t in times:
         r = subprocess.run([exe, "-v", "error", "-ss", f"{t:.3f}", "-i", str(path), "-frames:v", "1",
                             "-vf", "scale=480:-2", "-f", "image2pipe", "-vcodec", "png", "-"],
-                           capture_output=True, timeout=60)
+                           capture_output=True, timeout=60, creationflags=config.NO_WINDOW)
         if r.returncode == 0 and r.stdout:
             im = Image.open(io.BytesIO(r.stdout)).convert("RGB")
             ImageDraw.Draw(im).rectangle([0, 0, 70, 22], fill=(0, 0, 0))

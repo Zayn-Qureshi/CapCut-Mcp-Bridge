@@ -56,6 +56,20 @@ def _font_name(m: dict, style: dict) -> str | None:
     return Path(p).stem.replace("-", "_").replace(" ", "_") or None
 
 
+def _nearest_ratio(w: float, h: float) -> str | None:
+    if not (w and h):
+        return None
+    rr = w / h
+    return min(("16:9", 16 / 9), ("9:16", 9 / 16), ("1:1", 1.0), ("4:5", 0.8), ("4:3", 4 / 3), ("21:9", 21 / 9),
+               key=lambda x: abs(x[1] - rr))[0]
+
+
+def _ratio_of(canvas: dict) -> str | None:
+    """CapCut writes 'original' for many projects: use the canvas size then."""
+    r = canvas.get("ratio")
+    return r if r and ":" in str(r) else _nearest_ratio(canvas.get("width") or 0, canvas.get("height") or 0)
+
+
 # ----------------------------------------------------------------------------- from a CapCut project
 
 def from_project(name: str) -> dict:
@@ -132,7 +146,7 @@ def from_project(name: str) -> dict:
                           "dur": s["target_timerange"]["duration"] / US})
     audio_tracks = [t for t in tracks if t["type"] == "audio"]
     return {"kind": "project", "name": Project.open(name).name, "length_s": round(total, 2),
-            "ratio": (c.get("canvas_config") or {}).get("ratio"), "shots": shots, "speeds": speeds,
+            "ratio": _ratio_of(c.get("canvas_config") or {}), "shots": shots, "speeds": speeds,
             "zoom_clips": zoom_clips, "max_scales": max_scales, "move_lens": move_lens, "transitions": trans,
             "looks": looks, "texts": texts, "audio_tracks": len(audio_tracks),
             "audio_clips": sum(len(t["segments"]) for t in audio_tracks)}
@@ -178,12 +192,7 @@ def from_video(path: str, threshold: float = 0.05, sheet: bool = True) -> dict:
                         f"fps=1/{step:.3f},scale=320:-2,tile=4x4:padding=4", "-frames:v", "1", "-q:v", "4",
                         str(sheet_path)], capture_output=True, timeout=600, creationflags=flags)
         sheet_path = str(sheet_path) if sheet_path.exists() else None
-    w, h = info.get("width") or 0, info.get("height") or 0
-    ratio = None
-    if w and h:
-        rr = w / h
-        ratio = min(("16:9", 16 / 9), ("9:16", 9 / 16), ("1:1", 1.0), ("4:5", 0.8), ("4:3", 4 / 3),
-                    key=lambda x: abs(x[1] - rr))[0]
+    ratio = _nearest_ratio(info.get("width") or 0, info.get("height") or 0)
     return {"kind": "video", "name": Path(path).name, "cuts_found": len(cuts), "length_s": round(dur, 2), "ratio": ratio, "shots": shots,
             "loudness_lufs": loud, "has_audio": bool(info.get("has_audio")), "sheet": sheet_path}
 

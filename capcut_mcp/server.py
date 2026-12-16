@@ -648,7 +648,7 @@ def app(action: str = "status", project: str | None = None, folder: str | None =
     running = False
     try:
         out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe", "/NH"], capture_output=True,
-                             text=True, timeout=10).stdout
+                             text=True, timeout=10, creationflags=config.NO_WINDOW).stdout
         running = "CapCut.exe" in out
     except Exception:
         pass

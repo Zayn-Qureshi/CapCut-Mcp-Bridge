@@ -1,9 +1,12 @@
 [project]
 name = "capcut-mcp"
-version = "0.1.0"
+version = "1.0.0"
 description = "MCP server that lets AI assistants edit CapCut desktop projects"
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.3", "pillow", "imageio"]
+
+[project.optional-dependencies]
+app = ["pywebview>=6", "pyinstaller>=6"]
 
 [project.scripts]
 capcut-mcp = "capcut_mcp.server:main"
@@ -16,4 +19,4 @@ build-backend = "setuptools.build_meta"
 packages = ["capcut_mcp"]
 
 [tool.setuptools.package-data]
-capcut_mcp = ["guides/*.md", "guides/licenses/*"]
+capcut_mcp = ["guides/*.md", "guides/licenses/*", "templates/**/*"]

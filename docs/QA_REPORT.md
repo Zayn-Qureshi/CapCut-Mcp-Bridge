@@ -119,3 +119,19 @@ The first run had 185 scenarios; one more (E22, a background colour given by nam
 - **Make status the first screen.** Show CapCut installed/running, the drafts folder, ffmpeg, and which project is open. Most failures here are environment problems that should be visible before any edit.
 - **Show the edit lock and "open in CapCut" states in the dashboard.** Those are the two moments users will hit "why didn't it save?".
 - **Re-run `tests/test_qa_scenarios.py` before every release of the app.**
+- **Built:**
+  - **App tests:** `tests/test_bridge.py`, 40 checks.
+    - Registration runs in a fake home folder: install, reinstall, replacing an old entry, VS Code files with
+      comments, Codex TOML, remove and uninstall.
+    - The setup check, the panel API (projects, undo and restore, refusal while a project is open, tools, guides,
+      styles) and the command line.
+  - **Build smoke test:** `build.py` starts the exe, runs `--selftest` and serves every tool to a real MCP client.
+  - **Exe run like an AI app:** create, add, motion, captions, transcribe, voices, style, inspect and status, on a
+    temporary projects folder.
+  - **Found and fixed while packaging:**
+    - Captions could fall back to running the exe itself.
+    - Five background commands would flash console windows.
+    - Project templates were missing from the package data.
+    - `app exports` missed CapCut's per-project export folders.
+    - Styles learned "original" as the aspect ratio.
+    - The panel window was taller than small screens.

@@ -76,7 +76,7 @@ def whisper_python() -> str | None:
             p = home / rel
             if p.exists():
                 return str(p)
-    if importlib.util.find_spec("faster_whisper"):
+    if not config.FROZEN and importlib.util.find_spec("faster_whisper"):
         return sys.executable
     return None
 

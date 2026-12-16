@@ -101,7 +101,7 @@ def probe(path: str) -> dict:
         raise CapCutError("ffprobe not found. Install FFmpeg (winget install Gyan.FFmpeg) and retry.")
     out = subprocess.run([ffprobe, "-v", "error", "-show_entries",
                           "format=duration:stream=codec_type,width,height,duration:stream_tags=rotate",
-                          "-of", "json", str(p)], capture_output=True, text=True, timeout=60)
+                          "-of", "json", str(p)], capture_output=True, text=True, timeout=60, creationflags=config.NO_WINDOW)
     if out.returncode != 0:
         why = out.stderr.strip().splitlines()[-1] if out.stderr.strip() else ""
         why = why.split(": ", 1)[-1] if str(p) in why or "@" in why else why

@@ -9,7 +9,6 @@ The built exe is smoke-tested: it must start, load the engine and answer an MCP 
 from __future__ import annotations
 
 import hashlib
-import json
 import subprocess
 import sys
 import zipfile

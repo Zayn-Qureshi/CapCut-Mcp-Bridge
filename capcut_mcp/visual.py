@@ -198,7 +198,7 @@ def transition(content, clip, name, duration=None) -> dict:
     it = _learned("transition", name)
     dur = to_us(duration)
     if it:
-        r = lrn.apply(content, it["name"], clip=clip)
+        lrn.apply(content, it["name"], clip=clip)
         if dur is not None:
             for ref in seg["extra_material_refs"]:
                 m = next((m for m in content["materials"].get("transitions", []) if m["id"] == ref), None)

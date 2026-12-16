@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .[app] ruff
+
+      - name: Install ffmpeg
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Lint (unused and undefined names)
+        run: ruff check --select F --target-version py311 --exclude third_party .
+
+      - name: Make the test media
+        run: python tests/make_media.py
+
+      - name: Self-test (engine loads, all tools register)
+        run: python bridge.py --selftest
+
+      - name: Phase tests
+        run: |
+          python -I tests/test_phase1.py
+          python -I tests/test_phase2.py
+          python -I tests/test_phase3.py
+          python -I tests/test_slice.py
+
+      - name: QA scenarios (306 user scenarios; voice cases skip without the voice tools)
+        run: python -I tests/test_qa_scenarios.py
+
+      - name: App tests (registration in a fake home, setup check, panel, command line)
+        run: python -I tests/test_bridge.py
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .[app]
+
+      - name: Build (exe folder, zip, SHA256SUMS.txt; the build smoke-tests the exe over MCP)
+        run: python build.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CapCut-Bridge-windows
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          retention-days: 14

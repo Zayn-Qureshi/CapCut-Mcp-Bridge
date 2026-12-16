@@ -12,7 +12,6 @@ Applying copies the item with fresh ids onto a clip or a time range.
 from __future__ import annotations
 
 import copy
-import json
 import time
 import uuid
 

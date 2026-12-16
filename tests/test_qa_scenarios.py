@@ -421,7 +421,8 @@ run("M25", "guide", "server instructions only mention guides, never push rules",
 
 # ---------------- N. captions ----------------
 import shutil as _sh
-SPEECH_SRC = Path(r"C:\Users\HP\Videos\CapCut MCP assets\1215\vo_fit\line_edu.wav")
+# a short real-speech recording for the transcription cases (they SKIP without it or without the voice tools)
+SPEECH_SRC = Path(os.environ.get("CAPCUT_TEST_SPEECH") or (REPO / "research" / "testmedia" / "speech.wav"))
 mk("caps")
 S.timeline(action="add", project="caps", path=M("base.mp4"))
 def cap_segs(label):

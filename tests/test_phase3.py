@@ -31,7 +31,7 @@ def render(dest, seconds, size="1920x1080", audio=True):
     if audio:
         args += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}"]
     else:
-        args += ["-f", "lavfi", "-i", f"anullsrc=r=44100:cl=stereo", "-t", str(seconds)]
+        args += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", str(seconds)]
     args += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(dest)]
     subprocess.run(args, check=True)
 

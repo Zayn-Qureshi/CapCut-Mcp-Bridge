@@ -1,0 +1,56 @@
+name: Release
+
+# Push a tag like v1.0.0 to build and publish a release.
+# Run it by hand (Actions > Release > Run workflow) to only build and download the package.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .[app]
+
+      - name: Tag matches the version in the code
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          code=$(python -c "import capcut_mcp; print(capcut_mcp.__version__)")
+          if [ "v$code" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match capcut_mcp.__version__ ($code)"; exit 1
+          fi
+
+      - name: Build (exe folder, zip, SHA256SUMS.txt; the build smoke-tests the exe over MCP)
+        run: python build.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CapCut-Bridge-windows
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --title "CapCut-Bridge $GITHUB_REF_NAME" --generate-notes

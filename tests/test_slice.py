@@ -15,7 +15,7 @@ def run(drafts: Path):
     r3 = T.add_media(c, str(MEDIA / "voiceover.wav"), start=0.5, volume=0.8)
     r4 = T.add_text(c, "Hello CapCut", start=0, duration=3, size=12, color="#FFD400", outline_color="#000000", y=-0.7)
     proj.save(c, "slice")
-    s = T.summary(Project := P.Project(proj.folder)).__class__ if False else T.summary(P.Project(proj.folder).load())
+    s = T.summary(P.Project(proj.folder).load())
     return [r1, r2, r3, r4], s
 
 if __name__ == "__main__":

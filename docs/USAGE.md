@@ -37,11 +37,11 @@ It never clicks or types in CapCut. You open projects, press Export and use CapC
 | Claude Desktop | `capcut` entry in `%APPDATA%\Claude\claude_desktop_config.json` (backup: `...json.bak-before-capcut`) | fully quit Claude Desktop (tray icon > Quit) and reopen |
 | Antigravity | not registered yet; add the JSON below in its MCP settings ("Manage MCP servers" > raw config) | reload |
 
-`<python>` is `C:\Users\HP\Projects\capcut-mcp\.venv\Scripts\python.exe`. The same entry works in any client:
+`<python>` is `<this folder>\.venv\Scripts\python.exe`. The same entry works in any client:
 
 ```json
 "capcut": {
-  "command": "C:\\Users\\HP\\Projects\\capcut-mcp\\.venv\\Scripts\\python.exe",
+  "command": "C:\\path\\to\\capcut-mcp\\.venv\\Scripts\\python.exe",
   "args": ["-m", "capcut_mcp"]
 }
 ```

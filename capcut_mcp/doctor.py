@@ -130,6 +130,19 @@ def run(quick: bool = False) -> dict:
                          es or "Not installed: audio action='sfx' is off. Everything else works.",
                          "" if es else sfx.INSTALL.split("\n", 1)[1].replace("\n", " then ").strip(),
                          "Add-ons (optional)"))
+    from . import links
+    yd = links.find_ytdlp()
+    checks.append(_check("Clips from links (yt-dlp)", OK if yd else WARN,
+                         yd or "Not installed: media link_info, link_transcript and link_clip are off. Everything else works.",
+                         "" if yd else links.INSTALL.split(". ", 1)[1], "Add-ons (optional)"))
+    if yd:
+        dn = links.find_deno()
+        checks.append(_check("YouTube helper for yt-dlp (deno)", OK if dn else WARN,
+                             dn or "Not installed: YouTube may refuse its H.264 streams, so clips are converted on "
+                                   "this PC (slower), and yt-dlp may stop working for YouTube without it.",
+                             "" if dn else "Install it with 'winget install DenoLand.Deno', or save deno.exe from "
+                                           "github.com/denoland/deno/releases in %USERPROFILE%\\.capcut-mcp\\tools.",
+                             "Add-ons (optional)"))
     try:
         from . import register
         reg = register.registered()

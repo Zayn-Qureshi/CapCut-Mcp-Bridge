@@ -34,6 +34,14 @@ py -3.12 -m venv $HOME\.capcut-mcp\tools\tts-venv
 
 Put `kokoro-v1.0.onnx` and `voices-v1.0.bin` (from the kokoro-onnx releases) in `%USERPROFILE%\.capcut-mcp\tools\models`.
 
+### Optional: clips from links
+
+`media` link_info, link_transcript and link_clip turn a long video or finished livestream into short clip
+projects without downloading the whole video: the AI reads the chapters, the most-replayed moments and the
+captions (a few thousand tokens instead of the whole transcript), then only the chosen parts are downloaded.
+It needs [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense): save `yt-dlp.exe` from its releases as
+`%USERPROFILE%\.capcut-mcp\tools\yt-dlp.exe`. Only clip videos you own or have permission to use.
+
 ### Optional: sound effects
 
 `audio sfx` makes sound effects from words ("a fast whoosh", "a soft UI click") with
@@ -73,7 +81,7 @@ Double-click `CapCut-Bridge.exe`, or use its Start menu entry. AI apps start the
 | `voiceover` | voices, make, add (narration fitted to shots, levelled, with captions that keep names like "Power BI" together) |
 | `style` | learn (from CapCut projects or finished videos), list, show, note, remove |
 | `learn` | reuse something you made in CapCut: start, finish, list, forget |
-| `media` | probe (incl. transparency), frames (a picture of each shot with its time, to see footage before editing) |
+| `media` | probe (incl. transparency), frames (a picture of each shot with its time, to see footage before editing); clips from a link: link_info (chapters, most-replayed), link_transcript, link_clip (downloads only the part, builds a ready project), with the optional yt-dlp |
 | `guide`, `catalog`, `batch`, `app` | editing tips; effect names; many edits in one step; CapCut status and export checks |
 
 [docs/USAGE.md](docs/USAGE.md) explains how it works day to day.
@@ -88,6 +96,7 @@ py -3.13 -m venv .venv
 .venv\Scripts\python.exe -I tests\test_bridge.py        # the app: registration in a fake home, panel, command line
 .venv\Scripts\python.exe -I tests\test_fixes.py         # clean-up, caption names, voiceover tracks, edge zooms
 .venv\Scripts\python.exe -I tests\test_new_tools.py     # media frames, overlays, sound effects (stand-in earshot)
+.venv\Scripts\python.exe -I tests\test_links.py         # clips from a link (stand-in yt-dlp, no website)
 .venv\Scripts\python.exe build.py                       # dist\: the exe folder, the zip, SHA256SUMS.txt
 ```
 

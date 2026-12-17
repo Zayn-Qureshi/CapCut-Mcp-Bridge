@@ -69,10 +69,10 @@ Every change is undoable: *"undo the last change in reel_01"* or *"show the undo
 | `captions` | word-synced captions from a clip or file (transcribed with faster-whisper, cached), from your own word timings, or from an .srt/.vtt; presets punchy, clean, minimal, bold_yellow, none, all overridable; highlight words; names (Power BI, New York Times, keep_together phrases) kept in one caption; remove a caption track |
 | `voiceover` | narration from a script with Kokoro TTS (free, offline): 54 voices in 9 languages, lines placed at times or on clips and fitted to their length, loudness levelled, optional word-synced captions spelt like the script (caption_highlight_color, caption_options, keep_together); lines go on the first audio track free at their times; lines are reused instead of remade |
 | `style` | learn an editing style from reference CapCut projects (exact) or finished videos (estimated pacing, loudness, a contact sheet to look at): pacing, speed-ups, camera moves, caption and title look, transitions, looks, sound. Kept as a named profile; captions can copy its caption look; notes can be added |
-| `guide` | optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, graphics, screen recordings, genres, checks, recipes). Reference only: the AI decides whether to use it |
+| `guide` | optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, graphics, screen recordings, clipping long videos, genres, checks, recipes). Reference only: the AI decides whether to use it |
 | `learn` | teach a CapCut feature by doing it once in CapCut (start, then do it in CapCut, Back to home, then finish) |
 | `catalog` | search transitions, effects, animations, fonts, masks, voice effects and learned items by name |
-| `media` | probe a file (length, size, audio, transparency); frames: one picture of each shot with its time, to see footage before editing |
+| `media` | probe a file (length, size, audio, transparency); frames: one picture of each shot with its time, to see footage before editing; clips from a link with the optional yt-dlp: link_info (chapters, most-replayed moments), link_transcript (timed lines, 30 min a call), link_clip (downloads only the part, H.264, builds a 9:16 project with captions from the video's own captions) |
 | `batch` | many edits in one call, saved once with one undo point |
 | `app` | CapCut status, find exports, check an export |
 
@@ -98,4 +98,5 @@ They run on a temporary drafts folder and don't touch your CapCut projects.
 .venv\Scripts\python -I tests\test_bridge.py         # the app: registration in a fake home, setup check, panel, command line
 .venv\Scripts\python -I tests\test_fixes.py          # clean-up after deletes, names in captions, voiceover tracks, edge zooms
 .venv\Scripts\python -I tests\test_new_tools.py      # media frames, see-through overlays, sound effects (stand-in earshot)
+.venv\Scripts\python -I tests\test_links.py          # clips from a link (stand-in yt-dlp, no website)
 ```

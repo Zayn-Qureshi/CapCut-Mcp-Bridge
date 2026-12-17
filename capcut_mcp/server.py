@@ -559,8 +559,8 @@ def style(action: str, name: str | None = None, projects: list | str | None = No
 @mcp.tool()
 @_guard
 def guide(topic: str | None = None) -> str:
-    """Optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, screen
-    recordings, genres, checks). Reference material only: use whatever helps, ignore the rest; your own
+    """Optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, graphics,
+    screen recordings, clipping long videos, genres, checks). Reference material only: use whatever helps, ignore the rest; your own
     judgment and the user's request come first. No topic lists the topics."""
     return _ok(guides.read(topic))
 
@@ -590,24 +590,50 @@ def learn(action: str, project: str | None = None, name: str | None = None, kind
 
 @mcp.tool()
 @_guard
-def media(action: str, path: str, start: str | float | None = None, end: str | float | None = None,
+def media(action: str, path: str | None = None, start: str | float | None = None, end: str | float | None = None,
           count: int | None = None, at: list | str | None = None, threshold: float | None = None,
-          width: int | None = None) -> str:
-    """Media files.
+          width: int | None = None, url: str | None = None, project: str | None = None, ratio: str | None = None,
+          frame: str | None = None, captions: bool | None = None, caption_style: str | None = None,
+          height: int | None = None, folder: str | None = None) -> str:
+    """Media files, and clips from video links.
     action:
     - probe: path -> duration, size, frame rate, audio, transparency (has_alpha) of a video, image or audio file.
     - frames: path (+ start, end) -> one picture of the video's frames, a little into each shot (evenly spaced
       when it has few shots; near-duplicates dropped), each numbered with its time, plus the cut times. Open the
       sheet to see what the footage shows before editing it: what each shot holds, where a subject sits for a
       zoom focus point, the look of a reference video. count (12, up to 24) frames; at=[3.5, '0:12.2'] pins
-      exact moments first; threshold (0.05) is how big a picture change counts as a cut; width (480) per frame."""
+      exact moments first; threshold (0.05) is how big a picture change counts as a cut; width (480) per frame.
+    Clips from a link (YouTube videos and finished livestreams, or other sites yt-dlp supports), without
+    downloading the whole video. Needs the optional yt-dlp (the Setup check shows how). Only for videos the user
+    owns or has permission to clip.
+    - link_info: url -> title, length, chapters and the most-replayed moments (cheap: start here).
+    - link_transcript: url, start, end -> what is said, one short timed line per phrase (up to 30 min a call;
+      next_start continues). Read around the moments that look good instead of the whole video.
+    - link_clip: url, start, end -> downloads only that part (H.264, height 1080) and makes a CapCut project
+      from it: cut exactly, ratio ('9:16'), frame fit_blur (whole picture, blurred fill; default) | fit | fill
+      (crop to cover), captions (true) word-timed from the video's captions in caption_style ('punchy'),
+      project name (default: title + time), folder for the files (default Videos\\CapCut MCP clips). One call
+      per clip; then edit it like any project (text hook, motion, sfx)."""
+    if action in ("link_info", "link_transcript", "link_clip"):
+        from . import links
+        if not url:
+            raise CapCutError("url is required: the video's link.")
+        if action == "link_info":
+            return _ok(links.info(url))
+        if action == "link_transcript":
+            return _ok(links.transcript(url, start, end))
+        return _ok(links.clip(url, start, end, project=project, ratio=ratio or "9:16", frame=frame or "fit_blur",
+                              captions=True if captions is None else bool(captions), caption_style=caption_style,
+                              height=height or 1080, folder=folder))
+    if not path:
+        raise CapCutError("path is required: the media file's full path.")
     if action == "frames":
         from . import frames as fr
         kw = {k: v for k, v in dict(start=start, end=end, count=count, at=at, threshold=threshold,
                                     width=width).items() if v is not None}
         return _ok(fr.frames(path, **kw))
     if action != "probe":
-        raise CapCutError("action must be probe or frames.")
+        raise CapCutError("action must be probe, frames, link_info, link_transcript or link_clip.")
     info = tl.probe(path)
     if info.get("duration") is not None:
         info["duration"] = round(info["duration"], 3)

@@ -1,6 +1,6 @@
 [project]
 name = "clipbridge"
-version = "1.1.0"
+version = "1.2.0"
 description = "ClipBridge: an MCP server that lets AI assistants edit CapCut desktop projects (not affiliated with CapCut or ByteDance)"
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.3", "pillow", "imageio"]

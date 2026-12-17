@@ -26,6 +26,7 @@ from mcp.server.mcpserver import MCPServer
 
 from . import catalog as cat
 from . import captions as cap, style as sty, voiceover as vo, config, edit, exports, guides, learn as lrn, motion as mo, timeline as tl, visual as vis
+from . import sfx
 from .project import CapCutError, Project, create_project, list_projects, RATIOS
 
 mcp = MCPServer("capcut", instructions=__doc__)
@@ -61,6 +62,7 @@ EDIT_ACTIONS = {
     ("audio", "fade"): edit.fade,
     ("audio", "keyframe"): vis.keyframe,
     ("audio", "remove"): vis.remove,
+    ("audio", "sfx_place"): sfx.place,
     ("motion", "push_in"): mo.push_in,
     ("motion", "pull_out"): mo.pull_out,
     ("motion", "pan"): mo.pan,
@@ -68,6 +70,7 @@ EDIT_ACTIONS = {
     ("motion", "hold"): mo.hold,
     ("motion", "move"): mo.move,
     ("motion", "clear"): mo.clear,
+    ("project", "tidy"): edit.tidy,
     ("captions", "add"): cap.add,
     ("captions", "remove"): cap.remove,
     ("voiceover", "place"): vo.place,
@@ -76,7 +79,7 @@ EDIT_ACTIONS = {
 
 def _call(fn, content, args: dict):
     sig = inspect.signature(fn)
-    params = list(sig.parameters)[1:]  # skip content
+    params = [p for p in list(sig.parameters)[1:] if not p.startswith("_")]  # skip content and internal flags
     accepts = {k: v for k, v in args.items() if v is not None and k in params}
     unknown = sorted(k for k, v in args.items() if v is not None and k not in params)
     if unknown:
@@ -131,11 +134,12 @@ def _guard(f):
 def project(action: str, name: str | None = None, ratio: str | None = None, width: int | None = None,
             height: int | None = None, fps: float = 30.0, snapshot_id: str | None = None) -> str:
     """CapCut projects.
-    action: list | create | inspect | snapshots | undo
+    action: list | create | inspect | snapshots | undo | tidy
     - create: name, ratio ('16:9','9:16','1:1','4:5','4:3','21:9') or width+height, fps
     - inspect: name -> tracks and clips with ids, times, media, text
     - snapshots: name -> undo points (one is taken before every change)
-    - undo: name, snapshot_id (default: the latest)"""
+    - undo: name, snapshot_id (default: the latest)
+    - tidy: name -> removes entries left in the project file by deleted clips (unused texts, animations...)"""
     if action == "list":
         out = []
         for p in list_projects():
@@ -168,7 +172,9 @@ def project(action: str, name: str | None = None, ratio: str | None = None, widt
     if action == "undo":
         with proj.edit_lock():
             return _ok(proj.undo(snapshot_id))
-    raise CapCutError("action must be list, create, inspect, snapshots or undo.")
+    if action == "tidy":
+        return _run(name, "project", "tidy", {})
+    raise CapCutError("action must be list, create, inspect, snapshots, undo or tidy.")
 
 
 @mcp.tool()
@@ -272,14 +278,31 @@ def visual(action: str, project: str, clip: str | None = None, name: str | None 
 def audio(action: str, project: str, clip: str | None = None, name: str | None = None,
           params: list | dict | None = None, fade_in: str | float | None = None,
           fade_out: str | float | None = None, time: str | float | None = None, value: float | None = None,
-          what: str | None = None) -> str:
+          what: str | None = None, text: str | None = None, at: str | float | None = None,
+          align: str | None = None, duration: str | float | None = None, sound: str | None = None,
+          seed: int | None = None, volume: float | None = None, lufs: float | None = None,
+          track: str | None = None, folder: str | None = None) -> str:
     """Sound on audio clips. (Add audio files with timeline action='add'; volume/speed with timeline action='set'.)
     action:
     - voice: clip, name (catalog voice_filter / voice_character / speech_to_song), [params]
     - fade: clip, fade_in, fade_out (seconds; also works on a video clip's own sound)
     - keyframe: clip, time, value (volume 0-1+, e.g. ducking)
-    - remove: clip, what (voice, fade, keyframes)"""
-    args = {k: v for k, v in locals().items() if k not in ("action", "project")}
+    - remove: clip, what (voice, fade, keyframes)
+    - sfx: text (what the sound is: 'a fast whoosh', 'a soft UI click', 'a deep impact', 'a riser') + at (seconds):
+      makes the sound effect on this PC with earshot (optional add-on; the error says how to install it) and puts
+      it on a sound-effects audio track. align='peak' (default) lands its loudest moment on 'at' (a whoosh peaks
+      on the cut), 'start' starts it there. duration (seconds), volume (0.5 is a good start under speech), lufs,
+      seed (another take), sound='whoosh/sweep' (a design id from a result's 'also'), track, folder. The same
+      request reuses its file."""
+    if action == "sfx":
+        if not text:
+            raise CapCutError("Say what the sound is, e.g. text='a fast whoosh'.")
+        Project.open(project).ensure_writable()  # refuse before making the sound
+        item = sfx.make(text, duration=duration, sound=sound, seed=seed, lufs=lufs, folder=folder)
+        return _run(project, "audio", "sfx_place", {"item": item, "at": at if at is not None else time,
+                                                     "align": align, "volume": volume, "track": track})
+    args = {k: v for k, v in locals().items() if k not in ("action", "project", "text", "at", "align", "duration",
+                                                           "sound", "seed", "volume", "lufs", "track", "folder")}
     if action == "keyframe":
         args["property"] = "volume"
     if action == "remove" and what == "voice":
@@ -309,7 +332,9 @@ def motion(action: str, project: str, clip: str, focus: list | str | None = None
     - move: [from_scale, from_focus, to_scale, to_focus, start, end, ease, steps] - any move
     - clear: remove all camera moves from the clip
     keep_in_frame (default true) stops zooms from showing past the clip's edge; it assumes the clip fills the
-    frame. On a clip already resized or moved (picture-in-picture), moves are relative to its placement.
+    frame. A focus point near the edge can't be centred at a small zoom: the framing stops at the picture's edge
+    and the result's off_centre says where the subject lands (0-1 of the screen) and the zoom that would
+    centre it. Zoom in more, or accept the subject off-centre. On a clip already resized or moved (picture-in-picture), moves are relative to its placement.
     Keys outside a move's time range stay, and CapCut blends into them. Plain visual(action='keyframe') is
     still there for anything else."""
     args = {k: v for k, v in locals().items() if k not in ("action", "project")}
@@ -329,7 +354,7 @@ def captions(action: str, project: str | None = None, clip: str | None = None, p
              outline_width: float | None = None, background_color: str | None = None,
              background_alpha: float | None = None, shadow: bool | None = None, font: str | None = None,
              x: float | None = None, y: float | None = None, align: int | None = None,
-             letter_spacing: int | None = None) -> str:
+             letter_spacing: int | None = None, keep_together: list | str | bool | None = None) -> str:
     """Word-synced captions from speech.
     action:
     - add: project + ONE source of words:
@@ -344,6 +369,8 @@ def captions(action: str, project: str | None = None, clip: str | None = None, p
       words_per_caption, max_chars, uppercase, animation ('' for none), size, color, font,
       outline_color, background_color, y and the other text settings override them.
       highlight=['fast','free'] colours captions containing those words (highlight_color).
+      Names are kept in one caption: two or three capitalised words in a row (Power BI, New York Times) are
+      never split; keep_together=['VS Code', 'power bi'] adds phrases, keep_together=false turns it off.
       lead = seconds a caption appears before its first word (0.05); hold = max seconds it stays after the last
       word (0.6); min_duration (0.35).
       To fix words first: transcribe with the same clip, correct them, then add with words=... AND the same
@@ -400,7 +427,9 @@ def voiceover(action: str, project: str | None = None, text: str | None = None, 
               speed: float | None = None, pauses: str | None = None, lufs: float | None = None,
               folder: str | None = None, track: str | None = None, volume: float | None = None,
               captions: bool | None = None, caption_style: str | None = None, caption_track: str | None = None,
-              caption_highlight: list | str | None = None, min_speed: float | None = None, max_speed: float | None = None) -> str:
+              caption_highlight: list | str | None = None, caption_highlight_color: str | None = None,
+              caption_options: dict | str | None = None, keep_together: list | str | bool | None = None,
+              min_speed: float | None = None, max_speed: float | None = None) -> str:
     """Narration from a script, made on this PC with Kokoro TTS (free, offline), levelled for video.
     action:
     - voices: the installed voices by language (default am_liam; af_heart, bf_emma, ... ).
@@ -410,7 +439,12 @@ def voiceover(action: str, project: str | None = None, text: str | None = None, 
       'fit': 4.2 | true, 'voice'?, 'speed'?}, ...]. 'at' can be a clip: the line starts with that clip, and
       fit=true sizes it to the clip's length. A line without 'at' follows the previous line (the first one follows the last voiceover already on the timeline, not music).
       captions=true also adds word-synced captions (caption_style: punchy | clean | minimal | bold_yellow or a
-      learned style; caption_highlight=['word', ...] colours captions with those words).
+      learned style; caption_highlight=['word', ...] colours captions with those words in
+      caption_highlight_color, default the style's accent). caption_options={'color': '#FFFFFF', 'size': 9,
+      'y': -0.7, 'words_per_caption': 3, ...} passes any captions add setting. Names in the script (Power BI,
+      VS Code) stay in one caption; keep_together=[...] adds phrases, false turns it off.
+      With no track given, lines go on the first audio track that is free at their times (one already holding
+      voiceover first), and a new track only when none is.
     fit = seconds the line should last: a long line is sped up (to max_speed 1.3), a short one only slowed a
     little (min_speed 0.95) so it never drags; a note says when the text is too long, or leaves a long quiet gap. pauses: tight | natural (default) | slow.
     lufs: loudness (default -16). Files go to Videos/CapCut MCP voiceovers (or folder); the same line is
@@ -473,7 +507,9 @@ def voiceover(action: str, project: str | None = None, text: str | None = None, 
         items.append({**m, "at": round(start, 4)})
         prev_end = start + m["duration"]
     args = {"items": items, "track": track, "volume": volume, "captions": captions, "caption_style": caption_style,
-            "caption_track": caption_track, "caption_highlight": caption_highlight}
+            "caption_track": caption_track, "caption_highlight": caption_highlight,
+            "caption_highlight_color": caption_highlight_color, "caption_options": caption_options,
+            "keep_together": keep_together}
     return _run(project, "voiceover", "place", args)
 
 
@@ -554,10 +590,24 @@ def learn(action: str, project: str | None = None, name: str | None = None, kind
 
 @mcp.tool()
 @_guard
-def media(action: str, path: str) -> str:
-    """Media files. action: probe (duration, size, audio) for a local video, image or audio file."""
+def media(action: str, path: str, start: str | float | None = None, end: str | float | None = None,
+          count: int | None = None, at: list | str | None = None, threshold: float | None = None,
+          width: int | None = None) -> str:
+    """Media files.
+    action:
+    - probe: path -> duration, size, frame rate, audio, transparency (has_alpha) of a video, image or audio file.
+    - frames: path (+ start, end) -> one picture of the video's frames, a little into each shot (evenly spaced
+      when it has few shots; near-duplicates dropped), each numbered with its time, plus the cut times. Open the
+      sheet to see what the footage shows before editing it: what each shot holds, where a subject sits for a
+      zoom focus point, the look of a reference video. count (12, up to 24) frames; at=[3.5, '0:12.2'] pins
+      exact moments first; threshold (0.05) is how big a picture change counts as a cut; width (480) per frame."""
+    if action == "frames":
+        from . import frames as fr
+        kw = {k: v for k, v in dict(start=start, end=end, count=count, at=at, threshold=threshold,
+                                    width=width).items() if v is not None}
+        return _ok(fr.frames(path, **kw))
     if action != "probe":
-        raise CapCutError("action must be probe.")
+        raise CapCutError("action must be probe or frames.")
     info = tl.probe(path)
     if info.get("duration") is not None:
         info["duration"] = round(info["duration"], 3)

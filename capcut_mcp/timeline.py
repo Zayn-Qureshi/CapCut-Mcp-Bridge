@@ -93,14 +93,18 @@ def probe(path: str) -> dict:
             from PIL import Image
             with Image.open(p) as im:
                 w, h = im.size
+                alpha = False  # screenshots are often RGBA with every pixel opaque: look at the pixels
+                if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info:
+                    alpha = im.convert("RGBA").getchannel("A").getextrema()[0] < 250
         except Exception:
-            w, h = 1920, 1080
-        return {"kind": "image", "width": w, "height": h, "duration": None, "has_audio": False}
+            w, h, alpha = 1920, 1080, False
+        return {"kind": "image", "width": w, "height": h, "duration": None, "has_audio": False,
+                **({"has_alpha": True} if alpha else {})}
     ffprobe = config.find_tool("ffprobe")
     if not ffprobe:
         raise CapCutError("ffprobe not found. Install FFmpeg (winget install Gyan.FFmpeg) and retry.")
     out = subprocess.run([ffprobe, "-v", "error", "-show_entries",
-                          "format=duration:stream=codec_type,width,height,duration:stream_tags=rotate",
+                          "format=duration:stream=codec_type,codec_name,width,height,duration,pix_fmt:stream_tags=rotate,alpha_mode",
                           "-of", "json", str(p)], capture_output=True, text=True, timeout=60, creationflags=config.NO_WINDOW)
     if out.returncode != 0:
         why = out.stderr.strip().splitlines()[-1] if out.stderr.strip() else ""
@@ -116,7 +120,11 @@ def probe(path: str) -> dict:
         w, h = int(v.get("width") or 0), int(v.get("height") or 0)
         if str((v.get("tags") or {}).get("rotate", "0")) in ("90", "270", "-90"):
             w, h = h, w
-        return {"kind": "video", "width": w, "height": h, "duration": dur, "has_audio": a is not None}
+        pf = str(v.get("pix_fmt") or "")
+        alpha = (pf.startswith(("yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya"))
+                 or str((v.get("tags") or {}).get("alpha_mode", "0")) == "1")  # VP9 WebM keeps alpha in a side stream
+        return {"kind": "video", "width": w, "height": h, "duration": dur, "has_audio": a is not None,
+                **({"has_alpha": True} if alpha else {})}
     if a:
         return {"kind": "audio", "duration": dur, "has_audio": True}
     raise CapCutError(f"'{p.name}' has no video or audio stream.")
@@ -315,7 +323,9 @@ def add_media(content: dict, path: str, *, start=None, track=None, source_in=Non
     info = probe(path)
     kind = info["kind"]
     ttype = "audio" if kind == "audio" else "video"
-    trk = pick_track(content, ttype, track)
+    overlay = bool(info.get("has_alpha")) and track in (None, "") and any(
+        t["segments"] for t in tracks_of(content, "video"))
+    trk = None if overlay else pick_track(content, ttype, track)  # an overlay's track is chosen once its time is known
     speed = 1.0 if speed is None else float(speed)
     need(0.1 <= speed <= 100, "speed must be between 0.1 and 100.")
     need(volume is None or 0 <= float(volume) <= 10, "volume must be between 0 (silent) and 10 (1 = normal).")
@@ -323,7 +333,7 @@ def add_media(content: dict, path: str, *, start=None, track=None, source_in=Non
     st = to_us(start)
     need(st is None or st >= 0, "start can't be negative.")
     append = st is None
-    st = track_end(trk) if st is None else st
+    st = (track_end(trk) if trk is not None else 0) if st is None else st
 
     if kind == "image":
         dur = to_us(duration)
@@ -345,6 +355,15 @@ def add_media(content: dict, path: str, *, start=None, track=None, source_in=Non
         src = (s_in, s_out - s_in)
         dur = int(round(src[1] / speed))
     st, dur = (st if append else snap_start(content, st)), snap_len(content, dur)
+    if trk is None:  # see-through: the first overlay track free then, else a new one above the footage
+        for cand in tracks_of(content, "video")[1:]:
+            try:
+                check_free(cand, st, dur)
+                trk = cand
+                break
+            except CapCutError:
+                continue
+        trk = trk or new_track(content, "video")
     check_free(trk, st, dur)
 
     abspath = str(Path(path).resolve())
@@ -368,7 +387,11 @@ def add_media(content: dict, path: str, *, start=None, track=None, source_in=Non
 
     ids = _merge(content, _engine_fragment(build), trk, (st, dur))
     return {"added": ids[0][:8], "kind": kind, "track": track_label(content, trk),
-            "start": fmt(st), "end": fmt(st + dur)}
+            "start": fmt(st), "end": fmt(st + dur),
+            **({"has_alpha": True} if info.get("has_alpha") else {}),
+            **({"note": "It has see-through parts, so it went on an overlay track above the footage. If it is "
+                        "really opaque, move it with timeline move track='v0', or pass track= next time."}
+               if overlay else {})}
 
 
 NAMED_COLOURS = {"white": "FFFFFF", "black": "000000", "red": "FF0000", "green": "00C853", "blue": "2962FF",

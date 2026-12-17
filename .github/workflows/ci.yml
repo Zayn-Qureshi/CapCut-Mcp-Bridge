@@ -58,6 +58,11 @@ jobs:
       - name: App tests (registration in a fake home, setup check, panel, command line)
         run: python -I tests/test_bridge.py
 
+      - name: Fixes and new tools (clean-up, caption names, voiceover tracks, edge zooms, frames, overlays, sound effects)
+        run: |
+          python -I tests/test_fixes.py
+          python -I tests/test_new_tools.py
+
   build:
     needs: test
     runs-on: windows-latest

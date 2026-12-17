@@ -198,26 +198,88 @@ def _clean_words(words) -> list[dict]:
 # ----------------------------------------------------------------------------- chunking
 
 
-def chunk(words: list[dict], words_per_caption: int, max_chars: int, gap: float = 0.5) -> list[list[dict]]:
-    """Group words into captions: at most N words / max_chars, breaking after punctuation and at pauses."""
+ENDS = ".?!,;:\n"
+
+
+def _bare(w: str) -> str:
+    return re.sub(r"[^\w+#]", "", w).lower()
+
+
+def keep_pairs(words: list[dict], keep_together=None) -> set:
+    """Indexes i where a caption must not break between word i and i+1: phrases given in keep_together
+    ('Power BI', 'VS Code'), and, unless keep_together is False, names found in the text itself (two or three
+    capitalised words in a row, like Power BI or New York Times; skipped for text written in capitals)."""
+    pairs: set = set()
+    if keep_together is False:
+        return pairs
+    phrases = keep_together if isinstance(keep_together, (list, tuple)) else \
+        ([p for p in re.split(r"\s*[,;\n]\s*", keep_together) if p] if isinstance(keep_together, str) else [])
+    bare = [_bare(w["w"]) for w in words]
+    for ph in phrases:
+        toks = [_bare(t) for t in str(ph).split() if _bare(t)]
+        n = len(toks)
+        if n < 2:
+            continue
+        for i in range(len(words) - n + 1):
+            if bare[i:i + n] == toks:
+                pairs.update(range(i, i + n - 1))
+    caps = [bool(re.match(r"[A-Z0-9]", re.sub(r"^\W+", "", w["w"]))) for w in words]
+    shouting = sum(1 for w in words if len(re.sub(r"\W", "", w["w"])) > 1 and re.sub(r"\W", "", w["w"]).isupper())
+    if words and shouting / len(words) <= 0.5:  # text in capitals has no capitals to mark names
+        found, run = [], []
+        for i in range(len(words) - 1):
+            ok = caps[i] and caps[i + 1] and words[i]["w"].strip()[-1:] not in ENDS + "…" \
+                and words[i + 1]["s"] - words[i]["e"] <= 0.6
+            if ok:
+                run.append(i)
+            elif run:
+                found.append(run)
+                run = []
+        if run:
+            found.append(run)
+        for run in found:
+            starts = run[0] == 0 or words[run[0] - 1]["w"].strip()[-1:] in ".?!…\n"
+            if starts and len(run) >= 2:  # "Open Power BI": a sentence's first word is capitalised anyway
+                run = run[1:]
+            pairs.update(run[:2])  # groups of up to three words
+    return pairs
+
+
+def chunk(words: list[dict], words_per_caption: int, max_chars: int, gap: float = 0.5,
+          keep: set | None = None) -> list[list[dict]]:
+    """Group words into captions: at most N words / max_chars, breaking after punctuation and at pauses, never
+    inside a kept phrase (`keep` holds indexes i: don't break between word i and i+1)."""
+    keep = keep or set()
+    idx = {id(w): i for i, w in enumerate(words)}
     chunks, cur = [], []
-    for w in words:
+    for j, w in enumerate(words):
         if cur:
             joined = len(" ".join(x["w"] for x in cur + [w]))
-            if len(cur) >= words_per_caption or joined > max_chars or w["s"] - cur[-1]["e"] > gap:
-                chunks.append(cur)
-                cur = []
+            pause = w["s"] - cur[-1]["e"] > gap
+            if len(cur) >= words_per_caption or joined > max_chars or pause:
+                if j - 1 in keep and not pause:
+                    k = len(cur) - 1  # the kept phrase starts at cur[k]
+                    while k > 0 and idx[id(cur[k - 1])] in keep:
+                        k -= 1
+                    if k > 0:  # break before the phrase instead of inside it
+                        chunks.append(cur[:k])
+                        cur = cur[k:]
+                    # else the phrase fills the caption on its own: let it run a little long
+                else:
+                    chunks.append(cur)
+                    cur = []
         cur.append(w)
-        if w["w"][-1:] in ".?!,;:\n" or w["w"].endswith(("…", "。", "،", "؟")):
+        if w["w"][-1:] in ENDS or w["w"].endswith(("…", "。", "،", "؟")):
             chunks.append(cur)
             cur = []
     if cur:
         chunks.append(cur)
     # no orphans: a sentence shouldn't end on one lonely word when the caption before it was cut by length
-    ends = lambda c: c[-1]["w"][-1:] in ".?!,;:\n"
+    ends = lambda c: c[-1]["w"][-1:] in ENDS
     for i in range(len(chunks) - 1):
         a, b = chunks[i], chunks[i + 1]
-        if len(b) == 1 and len(a) >= 3 and not ends(a) and b[0]["s"] - a[-1]["e"] <= gap:
+        if len(b) == 1 and len(a) >= 3 and not ends(a) and b[0]["s"] - a[-1]["e"] <= gap \
+                and idx[id(a[-2])] not in keep:
             chunks[i + 1] = [a.pop()] + b
     return chunks
 
@@ -250,7 +312,8 @@ def add(content, words=None, srt=None, clip=None, start=None, style="punchy", wo
         max_chars=None, uppercase=None, highlight=None, highlight_color=None, animation=None,
         animation_duration=None, track=None, lead=0.05, hold=0.6, min_duration=0.35, source=None, until=None,
         size=None, bold=None, color=None, outline_color=None, outline_width=None, background_color=None,
-        background_alpha=None, shadow=None, font=None, x=None, y=None, align=None, letter_spacing=None) -> dict:
+        background_alpha=None, shadow=None, font=None, x=None, y=None, align=None, letter_spacing=None,
+        keep_together=None) -> dict:
     """Place captions. Times in `words`/`srt` are in the media's own time; they are moved to the timeline by
     `start` (where media time 0 sits) or, when `source` (from source_of) is given, by that clip's placement."""
     need(words is not None or srt, "Give words=[...] with timings, srt=<file>, or a clip/path to transcribe.")
@@ -320,7 +383,7 @@ def add(content, words=None, srt=None, clip=None, start=None, style="punchy", wo
     if until is not None:  # e.g. the next voiceover line starts here: don't run into its captions
         limit = until if limit is None else min(limit, until)
     need(bool(ws), "No words fall inside that clip's part of the media (was it trimmed to a silent part?).")
-    chunks = chunk(ws, wpc, mc)
+    chunks = chunk(ws, wpc, mc, keep=keep_pairs(ws, keep_together))
 
     fps = float(content.get("fps") or 30.0)
     fr = lambda t: int(round(t * fps))
@@ -366,11 +429,12 @@ def remove(content, track) -> dict:
                None)
     need(trk is not None, f"No text track '{label}'.")
     ids = [s["id"] for s in trk["segments"]]
+    refs = set().union(*(edit._refs(s) for s in trk["segments"])) if ids else set()
     for sid in ids:
-        edit.delete(content, sid)
+        edit.delete(content, sid, _tidy=False)
     if trk in content["tracks"] and not trk["segments"]:
         content["tracks"].remove(trk)  # don't leave an empty caption track behind
-    return {"removed": len(ids), "track": label}
+    return {"removed": len(ids), "track": label, "cleaned_up": edit.prune_unused(content, refs)}
 
 
 def styles() -> dict:

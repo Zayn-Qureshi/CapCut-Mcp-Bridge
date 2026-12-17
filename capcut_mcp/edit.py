@@ -148,7 +148,38 @@ def extend(content, clip, head=0, tail=0) -> dict:
     return _result(content, track, seg)
 
 
-def delete(content, clip, ripple=False) -> dict:
+# Material lists the MCP itself writes for clips. Only these are cleaned up, and only entries nothing in the
+# project points to any more, so materials CapCut keeps for its own reasons are never touched.
+TIDY_KINDS = ("texts", "material_animations", "speeds", "canvases", "sound_channel_mappings", "vocal_separations",
+              "placeholder_infos", "audio_fades", "beats", "transitions", "videos", "audios", "effects",
+              "video_effects", "audio_effects", "masks", "common_mask", "material_colors", "loudnesses",
+              "text_templates")
+
+
+def prune_unused(content, ids=None) -> int:
+    """Remove materials (of TIDY_KINDS) that nothing else in the project mentions. `ids` limits it to those
+    candidates (e.g. the refs of clips just deleted); None checks every material of those kinds."""
+    mats = content.get("materials", {})
+    cands = []
+    for kind in TIDY_KINDS:
+        for m in mats.get(kind) or []:
+            if isinstance(m, dict) and m.get("id") and (ids is None or m["id"] in ids):
+                own = json.dumps(m, ensure_ascii=False).count(f'"{m["id"]}"')  # e.g. videos repeat it as material_id
+                cands.append((kind, m["id"], own))
+    if not cands:
+        return 0
+    doc = json.dumps(content, ensure_ascii=False)
+    gone = {mid for _, mid, own in cands if doc.count(f'"{mid}"') <= own}  # nothing else mentions it
+    for kind in {k for k, mid, _ in cands if mid in gone}:
+        mats[kind] = [m for m in mats[kind] if not (isinstance(m, dict) and m.get("id") in gone)]
+    return len(gone)
+
+
+def _refs(seg) -> set:
+    return {seg.get("material_id"), *seg.get("extra_material_refs", [])} - {None, ""}
+
+
+def delete(content, clip, ripple=False, _tidy=True) -> dict:
     track, seg = find_segment(content, clip)
     st, d = _tr(seg)
     track["segments"].remove(seg)
@@ -156,7 +187,19 @@ def delete(content, clip, ripple=False) -> dict:
         _ripple(track, st + d, -d)
     if not track["segments"] and len(tracks_of(content, track["type"])) > 1:
         content["tracks"].remove(track)
-    return {"deleted": seg["id"][:8], "rippled": bool(ripple)}
+    out = {"deleted": seg["id"][:8], "rippled": bool(ripple)}
+    if _tidy:
+        n = prune_unused(content, _refs(seg))
+        if n:
+            out["cleaned_up"] = n
+    return out
+
+
+def tidy(content) -> dict:
+    """Remove entries left in the project file by clips that are gone (texts, animations, speeds...)."""
+    n = prune_unused(content)
+    return {"cleaned_up": n, "note": "Only entries nothing in the project uses were removed." if n else
+            "Nothing to clean up."}
 
 
 def move(content, clip, start=None, track=None) -> dict:

@@ -54,9 +54,24 @@ def framing(scale: float, focus, keep_in_frame: bool = True) -> tuple[float, flo
     fx, fy = focus
     x, y = -scale * (fx - 0.5) * 2, scale * (fy - 0.5) * 2
     if keep_in_frame and scale >= 1:
-        lim = scale - 1
+        lim = scale - 1  # as close to the middle as the picture allows without showing past its edge
         x, y = max(-lim, min(lim, x)), max(-lim, min(lim, y))
     return scale, x, y
+
+
+def framing_report(scale: float, focus, got: tuple[float, float, float]) -> dict | None:
+    """When keep_in_frame kept `focus` off the centre: where it ends up on screen and the zoom that centres it."""
+    out = {}
+    for axis, f, v, sign in (("x", focus[0], got[1], -1), ("y", focus[1], got[2], 1)):
+        c = (f - 0.5) * 2
+        miss = abs(sign * scale * c - v)
+        if miss < 0.02:  # within 1% of the frame
+            continue
+        on_screen = 0.5 + (scale * c + (v if axis == "x" else -v)) / 2
+        need_s = 1 / (1 - abs(c)) if abs(c) < 0.98 else None  # the zoom at which the edge allows centring
+        out[axis] = {"subject_on_screen": round(on_screen, 3),
+                     "centre_at_scale": round(need_s, 2) if need_s and need_s <= 20 else None}
+    return out or None
 
 
 def _clear_range(content, seg, t0_us: int, t1_us: int) -> int:
@@ -110,6 +125,12 @@ def move(content, clip, to_scale=None, to_focus=None, from_scale=None, from_focu
         a = framing(a[0], _focus(from_focus, "from_focus") or CENTER, False)
         b = framing(b[0], _focus(to_focus, "to_focus") or _focus(from_focus, "from_focus") or CENTER, False)
         a, b = ((v[0] * bs, bx + v[1] * bs, by + v[2] * bs) for v in (a, b))
+    limited = None
+    if keep_in_frame and not placed:
+        fa = _focus(from_focus, "from_focus") or CENTER
+        fb = _focus(to_focus, "to_focus") or fa
+        limited = {k: r for k, r in (("from", framing_report(a[0], fa, a)), ("to", framing_report(b[0], fb, b)))
+                   if r}
     n = int(steps) if steps is not None else (1 if ease == "linear" or a == b else 5)
     if not 1 <= n <= 30:
         raise CapCutError("steps must be between 1 and 30 (more steps = a smoother curve, more keyframes).")
@@ -126,6 +147,11 @@ def move(content, clip, to_scale=None, to_focus=None, from_scale=None, from_focu
             "from": {"scale": round(a[0], 3), "x": round(a[1], 4), "y": round(a[2], 4)},
             "to": {"scale": round(b[0], 3), "x": round(b[1], 4), "y": round(b[2], 4)},
             "keyframes": (n + 1) * 3, "replaced": removed,
+            **({"off_centre": limited,
+                "note": "The subject is near the picture's edge, so it can't sit in the middle at this zoom without "
+                        "showing past the edge (keep_in_frame). off_centre gives where it lands (0-1 of the "
+                        "screen) and the zoom that would centre it; or move the focus point inwards."}
+               if limited else {}),
             **({"relative_to": {"scale": round(bs, 3), "x": round(bx, 4), "y": round(by, 4)},
                 "note": "The clip was already resized/moved, so the move is relative to its placement "
                         "(keep_in_frame does not apply)."} if placed else {})}

@@ -17,3 +17,7 @@ Tips, not rules.
   fits each line to its clip (speeds long lines up to 1.3x, never drags short ones) and says when a line is too long; captions=true captions it with
   the script's own spelling.
 - With the CapCut MCP: audio add via timeline, audio fade, audio keyframe for ducking, timeline set volume.
+- **Made sound effects** (optional earshot add-on): audio action='sfx' text='a fast whoosh' at=<cut time> lands
+  the sound's loudest moment on that frame (a whoosh peaks on the cut, an impact on the hit). Name the thing or
+  the job ("a camera shutter", "a soft UI click", "a riser before a reveal") rather than a mood; 0.3-0.6 volume
+  under speech. Effects go on their own audio track, never on the voice or music track.

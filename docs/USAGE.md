@@ -60,19 +60,19 @@ Every change is undoable: *"undo the last change in reel_01"* or *"show the undo
 
 | Tool | What it does |
 |---|---|
-| `project` | list, create (by ratio or size), inspect, snapshots, undo |
+| `project` | list, create (by ratio or size), inspect, snapshots, undo, tidy (remove entries left by deleted clips; deleting clips now cleans up after itself) |
 | `timeline` | add video, image or audio; trim, extend, split, delete (ripple), move, duplicate, replace media, close gaps; speed, volume, position, scale, rotation, opacity, flip; fades; mute or hide a track |
 | `text` | add styled text, replace text, move or resize, in/out/loop animations |
 | `visual` | transitions, animations, effects (clip or whole frame), filters, masks, background fill, keyframes, remove, apply learned items |
-| `audio` | voice effects, fades, volume keyframes |
-| `motion` | camera moves: push in, pull out, pan, Ken Burns, hold, or any move; eased, kept inside the frame, chainable on one clip |
-| `captions` | word-synced captions from a clip or file (transcribed with faster-whisper, cached), from your own word timings, or from an .srt/.vtt; presets punchy, clean, minimal, bold_yellow, none, all overridable; highlight words; remove a caption track |
-| `voiceover` | narration from a script with Kokoro TTS (free, offline): 54 voices in 9 languages, lines placed at times or on clips and fitted to their length, loudness levelled, optional word-synced captions spelt like the script; lines are reused instead of remade |
+| `audio` | voice effects, fades, volume keyframes; sfx: sound effects from words with the optional earshot add-on, the sound's loudest moment landed on the frame asked for, on their own track |
+| `motion` | camera moves: push in, pull out, pan, Ken Burns, hold, or any move; eased, kept inside the frame (for a subject near the edge, an off_centre report says where it lands and the zoom that would centre it), chainable on one clip |
+| `captions` | word-synced captions from a clip or file (transcribed with faster-whisper, cached), from your own word timings, or from an .srt/.vtt; presets punchy, clean, minimal, bold_yellow, none, all overridable; highlight words; names (Power BI, New York Times, keep_together phrases) kept in one caption; remove a caption track |
+| `voiceover` | narration from a script with Kokoro TTS (free, offline): 54 voices in 9 languages, lines placed at times or on clips and fitted to their length, loudness levelled, optional word-synced captions spelt like the script (caption_highlight_color, caption_options, keep_together); lines go on the first audio track free at their times; lines are reused instead of remade |
 | `style` | learn an editing style from reference CapCut projects (exact) or finished videos (estimated pacing, loudness, a contact sheet to look at): pacing, speed-ups, camera moves, caption and title look, transitions, looks, sound. Kept as a named profile; captions can copy its caption look; notes can be added |
-| `guide` | optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, screen recordings, genres, checks, recipes). Reference only: the AI decides whether to use it |
+| `guide` | optional editing know-how (pacing, cuts, motion, captions, text, sound, colour, transitions, graphics, screen recordings, genres, checks, recipes). Reference only: the AI decides whether to use it |
 | `learn` | teach a CapCut feature by doing it once in CapCut (start, then do it in CapCut, Back to home, then finish) |
 | `catalog` | search transitions, effects, animations, fonts, masks, voice effects and learned items by name |
-| `media` | probe a file (length, size, audio) |
+| `media` | probe a file (length, size, audio, transparency); frames: one picture of each shot with its time, to see footage before editing |
 | `batch` | many edits in one call, saved once with one undo point |
 | `app` | CapCut status, find exports, check an export |
 
@@ -96,4 +96,6 @@ They run on a temporary drafts folder and don't touch your CapCut projects.
 ```powershell
 .venv\Scripts\python -I tests\test_qa_scenarios.py   # 306 user scenarios
 .venv\Scripts\python -I tests\test_bridge.py         # the app: registration in a fake home, setup check, panel, command line
+.venv\Scripts\python -I tests\test_fixes.py          # clean-up after deletes, names in captions, voiceover tracks, edge zooms
+.venv\Scripts\python -I tests\test_new_tools.py      # media frames, see-through overlays, sound effects (stand-in earshot)
 ```

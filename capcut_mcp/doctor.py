@@ -124,6 +124,12 @@ def run(quick: bool = False) -> dict:
     checks.append(_check("Speech-to-text model (Whisper)", OK if wm else WARN,
                          f"Downloaded: {', '.join(wm)}" if wm else "Not downloaded yet: it downloads on the first transcription.",
                          "Nothing to do: the first captions-from-speech call downloads it (about 150 MB).", "Voice (optional)"))
+    from . import sfx
+    es = sfx.find_earshot()
+    checks.append(_check("Sound effects (earshot)", OK if es else WARN,
+                         es or "Not installed: audio action='sfx' is off. Everything else works.",
+                         "" if es else sfx.INSTALL.split("\n", 1)[1].replace("\n", " then ").strip(),
+                         "Add-ons (optional)"))
     try:
         from . import register
         reg = register.registered()

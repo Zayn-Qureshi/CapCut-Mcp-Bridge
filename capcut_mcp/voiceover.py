@@ -7,6 +7,7 @@ Defaults (voice, pace, loudness) are suggestions; every one can be changed.
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -259,20 +260,69 @@ def make(lines: list[dict], voice: str | None = None, speed: float | None = None
     return res
 
 
+CAPTION_FIXED = ("content", "words", "srt", "clip", "start", "source", "until", "track", "style", "highlight",
+                 "highlight_color", "keep_together")
+
+
+def _caption_opts(opts) -> dict:
+    if opts in (None, "", {}):
+        return {}
+    if isinstance(opts, str):
+        try:
+            opts = json.loads(opts)
+        except ValueError:
+            raise CapCutError("caption_options must be like {'color': '#FFFFFF', 'size': 9}.")
+    need(isinstance(opts, dict), "caption_options must be like {'color': '#FFFFFF', 'size': 9}.")
+    allowed = [p for p in inspect.signature(cap.add).parameters if p not in CAPTION_FIXED]
+    bad = sorted(k for k in opts if k not in allowed)
+    need(not bad, f"caption_options can't set {', '.join(bad)}. It takes: {', '.join(allowed)}")
+    return {k: v for k, v in opts.items() if v is not None}
+
+
+def _is_voice(content, seg) -> bool:
+    m = tl.material_index(content).get(seg.get("material_id"), (None, {}))[1] or {}
+    return bool(m.get("path")) and os.path.exists(str(m["path"]) + ".json")
+
+
+def _free_audio_track(content, spans) -> str:
+    """The first audio track with room for every (start, end) span among those holding voiceover (then empty
+    ones); never a track with music, sound effects or other audio. 'new' when none has room."""
+    def free(trk):
+        for a, b in spans:
+            for s in trk["segments"]:
+                st, d = s["target_timerange"]["start"], s["target_timerange"]["duration"]
+                if a < st + d - 1000 and st < b - 1000:
+                    return False
+        return True
+    tracks = tl.tracks_of(content, "audio")
+    voiced = [t for t in tracks if t["segments"] and all(_is_voice(content, s) for s in t["segments"])]
+    empty = [t for t in tracks if not t["segments"]]
+    for trk in voiced + empty:
+        if free(trk):
+            return tl.track_label(content, trk)
+    return "new"
+
+
 def place(content, items: list[dict], track=None, volume=None, captions=None, caption_style=None,
-          caption_track=None, caption_highlight=None) -> dict:
+          caption_track=None, caption_highlight=None, caption_highlight_color=None, caption_options=None,
+          keep_together=None) -> dict:
     """Add made voice files at their times; optionally caption them with the script's own words."""
+    copts = _caption_opts(caption_options)
+    if track is None:
+        track = _free_audio_track(content, [(tl.to_us(it["at"]), tl.to_us(it["at"]) + tl.to_us(it["duration"]))
+                                            for it in items])
     placed, label, cap_label, n_caps = [], track, caption_track, 0
     for i, it in enumerate(items):
-        r = tl.add_media(content, it["path"], start=it["at"], track=label if label is not None else
-                         ("new" if i == 0 else label), **({"volume": volume} if volume is not None else {}))
+        r = tl.add_media(content, it["path"], start=it["at"], track=label,
+                         **({"volume": volume} if volume is not None else {}))
         label = r["track"]
         p = {"id": r["added"], "text": it["text"][:60], "start": r["start"], "end": r["end"], "speed": it["speed"],
              **({"note": it["note"]} if it.get("note") else {})}
         if captions:
             nxt = items[i + 1]["at"] - 0.05 if i + 1 < len(items) else None
             c = cap.add(content, words=it["words"], start=it["at"], style=caption_style or "punchy",
-                        track=cap_label, until=nxt, highlight=caption_highlight)
+                        track=cap_label, until=nxt, highlight=caption_highlight,
+                        highlight_color=caption_highlight_color, keep_together=keep_together, **copts)
             cap_label, n_caps = c["track"], n_caps + c["captions"]
         placed.append(p)
     return {"lines": placed, "track": label, **({"captions": n_caps, "caption_track": cap_label} if captions else {})}

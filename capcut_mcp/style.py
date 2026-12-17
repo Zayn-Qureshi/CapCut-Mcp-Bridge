@@ -16,6 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import config
+from . import frames as fr
 from . import timeline as tl
 from .project import WINDOWS_RESERVED, CapCutError, Project
 from .timeline import US, need
@@ -161,19 +162,7 @@ def from_video(path: str, threshold: float = 0.05, sheet: bool = True) -> dict:
     need(ff is not None, "Learning from videos needs ffmpeg. Install it with 'winget install Gyan.FFmpeg' and restart.")
     dur = float(info.get("duration") or 0)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    # score every frame, then call a frame a cut when it spikes: at least `threshold` and 3x its neighbours.
-    # (A fixed high threshold misses cuts inside screen recordings, where shots share the same background.)
-    r = subprocess.run([ff, "-hide_banner", "-nostdin", "-i", path, "-an", "-vf",
-                        "scale=320:-2,select='gte(scene,0)',metadata=print:key=lavfi.scene_score", "-f", "null", "-"],
-                       capture_output=True, text=True, timeout=3600, creationflags=flags)
-    rows = [(float(t), float(v)) for t, v in
-            re.findall(r"pts_time:([\d.]+)[^\n]*\n[^\n]*lavfi\.scene_score=([\d.]+)", r.stderr)]
-    sc = [v for _, v in rows]
-    cuts = []
-    for i, (t, v) in enumerate(rows):
-        nb = sc[max(0, i - 3):i] + sc[i + 1:i + 4]
-        if v >= threshold and v >= 3 * max(nb or [0]) and 0.2 < t < dur - 0.2 and (not cuts or t - cuts[-1] > 0.2):
-            cuts.append(t)
+    cuts = fr.cuts_from(fr.scene_scores(path), threshold, 0.0, dur)
     bounds = [0.0] + cuts + [dur]
     shots = [round(b - a, 3) for a, b in zip(bounds, bounds[1:]) if b - a > 0.05]
     loud = None

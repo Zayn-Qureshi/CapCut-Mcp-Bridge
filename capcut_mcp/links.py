@@ -268,7 +268,15 @@ def _made_before(name: str, url: str, s: float, e: float, height, folder) -> dic
         return None
     inf = _load_info(url)
     f = str(_part_path(inf, *_span(inf, s, e), folder))
-    if json.dumps(f)[1:-1] not in json.dumps(proj.load(), ensure_ascii=False):
+    def norm(p):  # the same file however it is spelled (C:\\Users\\RUNNER~1 vs C:\\Users\\runneradmin)
+        try:
+            return os.path.normcase(str(Path(p).resolve()))
+        except (OSError, ValueError):
+            return os.path.normcase(str(p))
+    content = proj.load()
+    used = {norm(m["path"]) for k in ("videos", "audios") for m in content.get("materials", {}).get(k, [])
+            if m.get("path")}
+    if norm(f) not in used:
         return None
     return {"project": proj.name, "part": [_ts(s), _ts(e)], "file": f, "already_made": True,
             "notes": ["This clip was already made (an earlier call finished after the app stopped waiting)."]}

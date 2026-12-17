@@ -1,6 +1,6 @@
-"""CapCut-Bridge control panel: a native window (WebView2) to see and set up the bridge without any AI app.
+"""ClipBridge control panel: a native window (WebView2) to see and set up the bridge without any AI app.
 
-Opens when CapCut-Bridge.exe is double-clicked (or started with --panel). AI apps start the same exe with piped stdin
+Opens when ClipBridge.exe is double-clicked (or started with --panel). AI apps start the same exe with piped stdin
 and get the MCP server instead. The panel never clicks or types in CapCut: it reads projects, shows undo points,
 styles, tools and guides, and adds the bridge to AI apps. Edits it makes (undo) go through the same MCP tools, with
 the same lock and the same 'project is open in CapCut' check.
@@ -102,7 +102,7 @@ class Api:
         if code and "No supported AI app found" not in buf.getvalue():
             raise RuntimeError(buf.getvalue().strip() or "install failed")
         added = [l.split(":")[0].replace("[ok]", "").strip() for l in buf.getvalue().splitlines() if "[ok]" in l]
-        return (f"Installed and added to {', '.join(added)}. Restart those apps to see CapCut-Bridge."
+        return (f"Installed and added to {', '.join(added)}. Restart those apps to see ClipBridge."
                 if added else "Installed. No AI app found yet: add it from the AI apps page once you install one.")
 
     # ------------------------------------------------------------ overview
@@ -304,7 +304,7 @@ def main(start_page: str = "overview") -> int:
     from .panel_ui import HTML
     page = start_page if start_page in PAGES else "overview"
     w, h, x, y = _window_box(1100, 740)
-    webview.create_window(f"CapCut-Bridge {__version__}", html=HTML.replace("__START__", page), js_api=Api(),
+    webview.create_window(f"ClipBridge {__version__}", html=HTML.replace("__START__", page), js_api=Api(),
                           width=w, height=h, x=x, y=y, min_size=(min(880, w), min(540, h)), background_color="#F4F5F7")
     webview.start(gui="edgechromium", private_mode=True)
     return 0

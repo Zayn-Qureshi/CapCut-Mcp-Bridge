@@ -1,7 +1,7 @@
 [project]
-name = "capcut-mcp"
+name = "clipbridge"
 version = "1.1.0"
-description = "MCP server that lets AI assistants edit CapCut desktop projects"
+description = "ClipBridge: an MCP server that lets AI assistants edit CapCut desktop projects (not affiliated with CapCut or ByteDance)"
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.3", "pillow", "imageio"]
 
@@ -9,6 +9,7 @@ dependencies = ["mcp>=2.3", "pillow", "imageio"]
 app = ["pywebview>=6", "pyinstaller>=6"]
 
 [project.scripts]
+clipbridge = "capcut_mcp.server:main"
 capcut-mcp = "capcut_mcp.server:main"
 
 [build-system]

@@ -1,9 +1,9 @@
-"""Build CapCut-Bridge.exe (a folder program) and its Windows zip from this source tree.
+"""Build ClipBridge.exe (a folder program) and its Windows zip from this source tree.
 
     .venv\\Scripts\\python.exe -m pip install -e .[app]
     .venv\\Scripts\\python.exe build.py
 
-Output in dist\\: CapCut-Bridge\\ (the program), CapCut-Bridge-<version>-windows.zip, SHA256SUMS.txt.
+Output in dist\\: ClipBridge\\ (the program), ClipBridge-<version>-windows.zip, SHA256SUMS.txt.
 The built exe is smoke-tested: it must start, load the engine and answer an MCP client with every tool.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 BUILD = ROOT / "build"
-NAME = "CapCut-Bridge"
+NAME = "ClipBridge"
 AUTHOR = "Zayn Qureshi"
 
 
@@ -46,7 +46,7 @@ def version_file(version: str) -> Path:
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', '{AUTHOR}'),
-      StringStruct('FileDescription', 'CapCut-Bridge: connects AI apps to CapCut desktop'),
+      StringStruct('FileDescription', 'ClipBridge: connects AI apps to CapCut desktop'),
       StringStruct('FileVersion', '{version}'),
       StringStruct('InternalName', '{NAME}'),
       StringStruct('LegalCopyright', '{AUTHOR}'),
@@ -120,8 +120,8 @@ def build_exe() -> Path:
 
 
 INSTALL_CMD = """@echo off
-rem Installs CapCut-Bridge and adds it to the AI apps on this PC (Claude, Codex, Antigravity, Cursor, VS Code, ...).
-"%~dp0CapCut-Bridge.exe" --install %*
+rem Installs ClipBridge and adds it to the AI apps on this PC (Claude, Codex, Antigravity, Cursor, VS Code, ...).
+"%~dp0ClipBridge.exe" --install %*
 pause
 """
 

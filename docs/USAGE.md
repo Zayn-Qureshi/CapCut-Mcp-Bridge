@@ -3,16 +3,16 @@
 Lets Claude (or any MCP client) edit your CapCut desktop projects by writing their project files.
 It never clicks or types in CapCut. You open projects, press Export and use CapCut's AI features yourself.
 
-## CapCut-Bridge (the app)
+## ClipBridge (the app)
 
-`CapCut-Bridge.exe` is this MCP packaged as one Windows program, like PowerBI-Bridge:
+`ClipBridge.exe` is this MCP packaged as one Windows program, like PowerBI-Bridge:
 
 - **Double-click it** to open the control panel. AI apps start the same exe and get the MCP server.
-- **Install** (in the panel, or `Install.cmd`) copies it to `%LOCALAPPDATA%\CapCut-Bridge\app`, without admin rights. It adds
+- **Install** (in the panel, or `Install.cmd`) copies it to `%LOCALAPPDATA%\ClipBridge\app`, without admin rights. It adds
   Start menu and desktop shortcuts and a Settings > Apps entry with Uninstall, and adds it to every AI app found:
   Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf and Gemini CLI. Each app's settings file is
   backed up first. An old hand-written `capcut` entry (`python -m capcut_mcp`) is replaced, so tools never show up twice.
-- **Updating** works the same way, with your AI apps still open: run the new `CapCut-Bridge.exe --install` (or its
+- **Updating** works the same way, with your AI apps still open: run the new `ClipBridge.exe --install` (or its
   Install). Files a running copy holds are set aside and removed later; each app uses the new version from its next
   chat or restart.
 - **Control panel pages:**
@@ -27,7 +27,7 @@ It never clicks or types in CapCut. You open projects, press Export and use CapC
 - **Command line:** `--panel [page]`, `--serve`, `--install [apps]`, `--uninstall [apps]`, `--uninstall-app`, `--doctor`,
   `--selftest`, `--version`.
 - **Build:** `.venv\Scripts\python.exe -m pip install -e .[app]`, then `.venv\Scripts\python.exe build.py`. This puts
-  `dist\CapCut-Bridge\`, a zip and `SHA256SUMS.txt` in `dist\`. The build smoke-tests the exe: it must serve every tool
+  `dist\ClipBridge\`, a zip and `SHA256SUMS.txt` in `dist\`. The build smoke-tests the exe: it must serve every tool
   over MCP.
 - **Voice tools stay separate:** the optional Kokoro/Whisper venv in `~\.capcut-mcp\tools`. The exe runs it, and
   never itself, for captions from speech and voiceover.

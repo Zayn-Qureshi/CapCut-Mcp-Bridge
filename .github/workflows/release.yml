@@ -43,7 +43,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: CapCut-Bridge-windows
+          name: ClipBridge-windows
           path: |
             dist/*.zip
             dist/SHA256SUMS.txt
@@ -53,4 +53,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --title "CapCut-Bridge $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --title "ClipBridge $GITHUB_REF_NAME" --generate-notes

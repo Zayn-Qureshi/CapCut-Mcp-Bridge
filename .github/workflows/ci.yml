@@ -88,7 +88,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: CapCut-Bridge-windows
+          name: ClipBridge-windows
           path: |
             dist/*.zip
             dist/SHA256SUMS.txt

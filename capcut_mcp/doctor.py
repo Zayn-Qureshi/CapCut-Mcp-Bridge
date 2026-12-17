@@ -1,6 +1,6 @@
-"""Setup check: is this PC ready for CapCut-Bridge, and what to fix if not.
+"""Setup check: is this PC ready for ClipBridge, and what to fix if not.
 
-Used by the control panel's Setup check page and by `CapCut-Bridge.exe --doctor`.
+Used by the control panel's Setup check page and by `ClipBridge.exe --doctor`.
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def run(quick: bool = False) -> dict:
     root = config.drafts_root()
     if root.is_dir():
         try:
-            fd, probe = tempfile.mkstemp(dir=root, prefix=".capcut-bridge-")
+            fd, probe = tempfile.mkstemp(dir=root, prefix=".clipbridge-")
             os.close(fd)
             Path(probe).unlink()
             writable = True

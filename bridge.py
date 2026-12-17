@@ -1,12 +1,12 @@
-"""CapCut-Bridge: `python bridge.py` or the packaged CapCut-Bridge.exe.
+"""ClipBridge: `python bridge.py` or the packaged ClipBridge.exe.
 
 Flags:
   --panel [page]      open the control panel window (also what a double-click does)
   --serve             run the MCP server even when started from a terminal
-  --install [apps]    install CapCut-Bridge and add it to AI apps (claude-desktop, claude-code, codex, antigravity,
+  --install [apps]    install ClipBridge and add it to AI apps (claude-desktop, claude-code, codex, antigravity,
                       cursor, vscode, windsurf, gemini); without a list: every app found on this PC
   --uninstall [apps]  remove it from AI apps again
-  --uninstall-app     remove CapCut-Bridge from this PC (what Settings > Apps > Uninstall runs)
+  --uninstall-app     remove ClipBridge from this PC (what Settings > Apps > Uninstall runs)
   --doctor            check this PC (CapCut, projects folder, ffmpeg, voice tools, AI apps) and print fixes
   --selftest          load the editing engine and list the tools, then exit
   --version, --help
@@ -46,7 +46,7 @@ def main() -> int:
     argv = sys.argv
     if "--version" in argv or "-V" in argv:
         from capcut_mcp import __version__
-        print(f"CapCut-Bridge {__version__}")
+        print(f"ClipBridge {__version__}")
         return 0
     if "--help" in argv or "-h" in argv or "/?" in argv:
         print(__doc__.strip())

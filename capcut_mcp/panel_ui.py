@@ -65,7 +65,7 @@ pre.doc{white-space:pre-wrap;font:12.5px/1.5 Consolas,monospace;background:#FAFB
 .sheet{max-width:100%;border-radius:8px;border:1px solid var(--line);margin-top:8px}
 </style></head><body>
 <nav>
-  <div class="brand"><div class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M3 17c3-7 15-7 18 0"/><path d="M7 13v5M12 11.3V18M17 13v5"/></svg></div>CapCut-Bridge</div>
+  <div class="brand"><div class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M3 17c3-7 15-7 18 0"/><path d="M7 13v5M12 11.3V18M17 13v5"/></svg></div>ClipBridge</div>
   <button data-p="overview" class="on">Overview</button>
   <button data-p="projects">Projects</button>
   <button data-p="styles">Styles</button>
@@ -114,9 +114,9 @@ async function overview(m){
   $("#oc").onclick=async()=>toast(await call("open_capcut"));
   $("#addall").onclick=async e=>{const b=e.currentTarget;busy(b,1);try{const list=await call("apps");let n=0;
     for(const a of list.filter(a=>a.found&&a.auto&&(!a.added||a.legacy))){await call("add_app",a.key);n++}
-    cache.quick=null;toast(n?`Added to ${n} app(s). Restart them to see CapCut-Bridge.`:"Already added to every app found.");overview(m)}finally{busy(b,0)}};
+    cache.quick=null;toast(n?`Added to ${n} app(s). Restart them to see ClipBridge.`:"Already added to every app found.");overview(m)}finally{busy(b,0)}};
   call("install_state").then(st=>{if(!st.canInstall||st.installed)return;
-    $("#inst").innerHTML=`<div class="card row banner"><div><b>CapCut-Bridge is not installed on this PC yet.</b><div class="muted small">Installs it for your user (no admin rights) and adds it to every AI app found. Adds Start menu and desktop shortcuts and an entry in Settings &gt; Apps. Each app's settings file is backed up first.</div></div>
+    $("#inst").innerHTML=`<div class="card row banner"><div><b>ClipBridge is not installed on this PC yet.</b><div class="muted small">Installs it for your user (no admin rights) and adds it to every AI app found. Adds Start menu and desktop shortcuts and an entry in Settings &gt; Apps. Each app's settings file is backed up first.</div></div>
       <span class="spacer"></span><button class="btn primary" id="ins">Install</button></div>`;
     $("#ins").onclick=async e=>{busy(e.currentTarget,1);try{toast(await call("install_self"));$("#inst").innerHTML="";cache.quick=null;overview(m)}finally{busy(e.currentTarget,0)}}}).catch(()=>{});
   call("status").then(s=>{
@@ -164,7 +164,7 @@ async function projectSheet(name,m){
    <h2>Undo points</h2><p class="small muted" style="margin:-4px 0 10px">Restoring brings the whole project back to how it was before that edit. The current state becomes an undo point too, so this can be undone.</p>
    ${d.undo.length?`<table><tr><th class="nw">When</th><th>Before</th><th></th></tr>${d.undo.map(u=>`<tr><td class="nw num">${esc(u.when)}</td><td>${esc(u.what)}</td>
      <td style="text-align:right"><button class="btn sm" data-u="${esc(u.id)}" ${d.open?"disabled":""}>Restore</button></td></tr>`).join("")}</table>`
-     :'<div class="card empty small">No undo points: this project has not been edited through CapCut-Bridge.</div>'}`;
+     :'<div class="card empty small">No undo points: this project has not been edited through ClipBridge.</div>'}`;
   body.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>call("open_path",b.dataset.x));
   body.querySelectorAll("[data-u]").forEach(b=>b.onclick=async()=>{const when=b.closest("tr").cells[0].textContent;
     if(!await confirmBox(`Restore <b>${esc(name)}</b> to how it was at <b>${esc(when)}</b>?<br><span class="muted small">The current state is saved as an undo point first.</span>`,"Restore"))return;
@@ -209,7 +209,7 @@ async function styleSheet(name){
 
 // ------------------------------------------------------------------ tools
 async function tools(m){
-  m.innerHTML=`<h1>Tools</h1><p class="sub">What AI apps can do with CapCut-Bridge. This list is read from the server itself, so new tools show up here as soon as they are added. Click a tool to read its full description.</p><div id="t">${loading("Reading the tools...")}</div>`;
+  m.innerHTML=`<h1>Tools</h1><p class="sub">What AI apps can do with ClipBridge. This list is read from the server itself, so new tools show up here as soon as they are added. Click a tool to read its full description.</p><div id="t">${loading("Reading the tools...")}</div>`;
   const list=await call("tools");
   $("#t").innerHTML=`<div class="tools">${list.map((t,i)=>`<div class="card" data-i="${i}" tabindex="0" role="button"><div class="name">${esc(t.name)}</div>
     <div class="small" style="margin:4px 0 8px">${esc(t.summary)}</div>${t.actions.map(a=>`<span class="chip">${esc(a)}</span>`).join("")}</div>`).join("")}</div>`;
@@ -247,15 +247,15 @@ async function guides(m){
 const SHORT=l=>l.split(" (")[0];
 function connPill(a,lv){
   const run=lv?lv.running.includes(a.key):a.running, con=lv?lv.connected.includes(a.key):a.connected;
-  if(!a.added) return a.legacy?`<span class="pill warn">Old setup</span><div class="small muted">${con?"connected, ":""}runs from source as "capcut": Update replaces it</div>`:'<span class="pill off">Not added</span>';
+  if(!a.added) return a.legacy?`<span class="pill warn">Old setup</span><div class="small muted">${con?"connected, ":""}an older CapCut-Bridge or "capcut" entry: Update replaces it</div>`:'<span class="pill off">Not added</span>';
   if(con) return '<span class="pill ok">Connected</span>';
   if(run) return `<span class="pill warn">Restart ${esc(SHORT(a.label))}</span>`;
   return `<span class="pill ok">Added</span><div class="small muted">connects when ${esc(SHORT(a.label))} starts</div>`;
 }
 async function apps(m){
-  m.innerHTML=`<h1>AI apps</h1><p class="sub">Add CapCut-Bridge to an app, then restart that app (apps read their MCP settings only when they start). Each app's settings file is backed up before it changes. The status updates by itself.</p><div id="t">${loading("Looking for apps...")}</div>`;
+  m.innerHTML=`<h1>AI apps</h1><p class="sub">Add ClipBridge to an app, then restart that app (apps read their MCP settings only when they start). Each app's settings file is backed up before it changes. The status updates by itself.</p><div id="t">${loading("Looking for apps...")}</div>`;
   const list=await call("apps");
-  $("#t").innerHTML=`<table><tr><th>App</th><th>On this PC</th><th class="nw">CapCut-Bridge</th><th>Tools</th><th></th></tr>${list.map(a=>`
+  $("#t").innerHTML=`<table><tr><th>App</th><th>On this PC</th><th class="nw">ClipBridge</th><th>Tools</th><th></th></tr>${list.map(a=>`
    <tr><td><b>${esc(a.label)}</b>${a.config?`<div class="small muted mono">${esc(a.config)}</div>`:""}</td>
    <td>${a.found?'<span class="pill ok">Found</span>':'<span class="pill off">Not found</span>'}</td>
    <td id="st-${a.key}">${connPill(a)}</td><td class="small nw">${esc(a.tools)}</td>
@@ -264,8 +264,8 @@ async function apps(m){
    <div class="card" style="margin-top:14px"><div class="row"><div><b>Another AI app?</b><div class="small muted">Copy the MCP settings and paste them into that app's MCP configuration.</div></div>
    <span class="spacer"></span><button class="btn" id="cpj">Copy MCP JSON</button></div></div>`;
   $("#cpj").onclick=async e=>{busy(e.currentTarget,1);try{await call("mcp_json");toast("Copied. Paste it into the app's MCP settings, then restart the app.")}finally{busy(e.currentTarget,0)}};
-  m.querySelectorAll("[data-add]").forEach(b=>b.onclick=async()=>{busy(b,1);try{await call("add_app",b.dataset.add);cache.quick=null;toast("Added. Restart the app to see CapCut-Bridge.");apps(m)}finally{busy(b,0)}});
-  m.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{if(!await confirmBox("Remove CapCut-Bridge from this app? Its settings file is backed up first.","Remove"))return;
+  m.querySelectorAll("[data-add]").forEach(b=>b.onclick=async()=>{busy(b,1);try{await call("add_app",b.dataset.add);cache.quick=null;toast("Added. Restart the app to see ClipBridge.");apps(m)}finally{busy(b,0)}});
+  m.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{if(!await confirmBox("Remove ClipBridge from this app? Its settings file is backed up first.","Remove"))return;
     busy(b,1);try{await call("remove_app",b.dataset.rm);cache.quick=null;toast("Removed.");apps(m)}finally{busy(b,0)}});
   livePoll=setInterval(async()=>{if(page!=="apps"){clearInterval(livePoll);return}
     try{const lv=await call("live");for(const a of list){const c=$("#st-"+a.key);if(c)c.innerHTML=connPill(a,lv)}}catch(e){}},4000);
@@ -273,7 +273,7 @@ async function apps(m){
 
 // ------------------------------------------------------------------ setup
 async function setup(m){
-  m.innerHTML=`<div class="row"><div><h1>Setup check</h1><p class="sub">Everything CapCut-Bridge needs on this PC, and how to fix what is missing. Voice tools are optional: they add captions from speech and voiceovers.</p></div>
+  m.innerHTML=`<div class="row"><div><h1>Setup check</h1><p class="sub">Everything ClipBridge needs on this PC, and how to fix what is missing. Voice tools are optional: they add captions from speech and voiceovers.</p></div>
   <span class="spacer"></span><button class="btn primary" id="re">Check again</button></div><div id="t">${loading("Checking this PC (a few seconds)...")}</div>`;
   const run=async()=>{$("#t").innerHTML=loading("Checking this PC (a few seconds)...");const d=await call("doctor",false);cache.quick=null;
     const groups=[...new Set(d.checks.map(c=>c.group))];

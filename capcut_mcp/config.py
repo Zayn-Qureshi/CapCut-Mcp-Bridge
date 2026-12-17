@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-FROZEN = bool(getattr(sys, "frozen", False))  # running as the packaged CapCut-Bridge.exe
+FROZEN = bool(getattr(sys, "frozen", False))  # running as the packaged ClipBridge.exe
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # background tools never flash a console window
 
 LOCALAPPDATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))

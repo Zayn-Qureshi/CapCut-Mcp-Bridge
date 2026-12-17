@@ -29,7 +29,7 @@ from . import captions as cap, style as sty, voiceover as vo, config, edit, expo
 from . import sfx
 from .project import CapCutError, Project, create_project, list_projects, RATIOS
 
-mcp = MCPServer("capcut", instructions=__doc__)
+mcp = MCPServer("clipbridge", instructions=__doc__)
 
 # ---------------- action registry (shared by the tools and by batch) ----------------
 EDIT_ACTIONS = {

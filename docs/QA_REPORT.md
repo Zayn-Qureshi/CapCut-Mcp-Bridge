@@ -1,6 +1,6 @@
 # CapCut MCP: QA report (2026-12-15)
 
-The QA pass before building the CapCut-Bridge app. It checks what different people, PCs and inputs throw at the MCP.
+The QA pass before building the ClipBridge app. It checks what different people, PCs and inputs throw at the MCP.
 
 - **Suite:** `tests/test_qa_scenarios.py`, 306 scenarios.
 - **Isolation:** it runs in its own drafts and data folders, whose paths contain spaces and Unicode. Real projects are never touched.
@@ -114,7 +114,7 @@ The first run had 185 scenarios; one more (E22, a background colour given by nam
 - **Captions on other PCs:** transcription was tested with faster-whisper's English `base.en` model on this PC's CPU. Other languages need the multilingual model, which downloads on first use (about 140 MB). Long files take minutes, and some MCP clients may time out on one long call: transcribe once (it's cached), then add.
 - **CapCut Pro items:** the MCP flags them (`pro: true`). Export behaviour without Pro depends on CapCut.
 
-## Notes for the CapCut-Bridge app
+## Notes for the ClipBridge app
 
 - **Make status the first screen.** Show CapCut installed/running, the drafts folder, ffmpeg, and which project is open. Most failures here are environment problems that should be visible before any edit.
 - **Show the edit lock and "open in CapCut" states in the dashboard.** Those are the two moments users will hit "why didn't it save?".

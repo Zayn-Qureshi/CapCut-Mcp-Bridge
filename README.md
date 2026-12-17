@@ -1,6 +1,6 @@
-# CapCut-Mcp-Bridge
+# ClipBridge: an MCP for CapCut
 
-An MCP server that lets AI apps edit **CapCut desktop** projects on Windows: cuts, text and captions, transitions,
+ClipBridge is an MCP server that lets AI apps edit **CapCut desktop** projects on Windows: cuts, text and captions, transitions,
 camera moves, effects, voiceovers, editing styles learned from your own edits, and checks of the exports you make.
 
 It works with Claude (Desktop and Code), Codex, Antigravity, Cursor, VS Code, Windsurf, Gemini CLI and any other
@@ -11,10 +11,10 @@ the project in CapCut to look at it, and you press Export yourself. Every change
 
 ## Install
 
-1. Download `CapCut-Bridge-<version>-windows.zip` from [Releases](https://github.com/Zayn-Qureshi/CapCut-Mcp-Bridge/releases).
+1. Download `ClipBridge-<version>-windows.zip` from [Releases](https://github.com/Zayn-Qureshi/ClipBridge-MCP/releases).
    `SHA256SUMS.txt` lists its hash; check it with `Get-FileHash <file>`.
-2. Unzip it and double-click `CapCut-Bridge.exe`, then click **Install**.
-   - It installs for your Windows user, without admin rights, in `%LOCALAPPDATA%\CapCut-Bridge\app`.
+2. Unzip it and double-click `ClipBridge.exe`, then click **Install**.
+   - It installs for your Windows user, without admin rights, in `%LOCALAPPDATA%\ClipBridge\app`.
    - It adds Start menu and desktop shortcuts, and an entry in Settings > Apps with Uninstall.
    - It adds itself to every AI app it finds. Each app's settings file is backed up first.
 3. Restart your AI apps. Claude Desktop must be fully quit from the tray icon, not only closed.
@@ -55,7 +55,7 @@ py -3.12 -m venv $HOME\.capcut-mcp\tools\sfx-venv
 
 ## The control panel
 
-Double-click `CapCut-Bridge.exe`, or use its Start menu entry. AI apps start the same exe and get the MCP server.
+Double-click `ClipBridge.exe`, or use its Start menu entry. AI apps start the same exe and get the MCP server.
 
 | Page | What it shows |
 |---|---|
@@ -123,4 +123,5 @@ MIT, see [LICENSE](LICENSE).
   `media frames` follows the frame-picking idea of [claude-video](https://github.com/bradautomates/claude-video)'s
   /watch (MIT).
 
-CapCut is a trademark of its owner. This project is not made or endorsed by CapCut or ByteDance.
+CapCut is a trademark of ByteDance. ClipBridge is an independent project: it is not made, sponsored or endorsed by
+CapCut or ByteDance. Up to version 1.1.0 it was called CapCut-Bridge; installing ClipBridge replaces it.

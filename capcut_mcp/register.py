@@ -1,12 +1,13 @@
-"""Install CapCut-Bridge and add it to AI apps (Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code,
+"""Install ClipBridge and add it to AI apps (Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code,
 Windsurf, Gemini CLI) by adding it to each app's MCP config. Every config is backed up before it is changed.
 
-    CapCut-Bridge.exe --install                 # copy to a fixed folder, add to every AI app found on this PC
-    CapCut-Bridge.exe --install codex,cursor    # only these apps
-    CapCut-Bridge.exe --uninstall               # remove it from every app's config
+    ClipBridge.exe --install                 # copy to a fixed folder, add to every AI app found on this PC
+    ClipBridge.exe --install codex,cursor    # only these apps
+    ClipBridge.exe --uninstall               # remove it from every app's config
 
-Older setups ran the MCP from source under the name 'capcut' (python -m capcut_mcp). Adding CapCut-Bridge to an app
-replaces such an entry, so the tools never show up twice.
+Older setups ran the MCP from source under the name 'capcut' (python -m capcut_mcp), and versions up to 1.1.0 were
+called CapCut-Bridge ('capcut-bridge', CapCut-Bridge.exe). Adding ClipBridge to an app replaces such entries, so
+the tools never show up twice, and installing removes the old CapCut-Bridge program, shortcuts and Apps entry.
 """
 from __future__ import annotations
 
@@ -23,9 +24,11 @@ from typing import Callable, Optional
 from . import config
 
 ROOT = Path(__file__).resolve().parent.parent
-NAME = "CapCut-Bridge"
-KEY = "capcut-bridge"
-LEGACY_KEYS = ("capcut",)          # entries written by hand before the app existed
+NAME = "ClipBridge"
+KEY = "clipbridge"
+LEGACY_KEYS = ("capcut", "capcut-bridge")  # hand-written entries, and this app before it was renamed
+OLD_NAME = "CapCut-Bridge"                 # this app's name up to 1.1.0
+OLD_KEY = "capcut-bridge"
 HOME = Path.home()
 APPDATA = Path(os.environ.get("APPDATA", HOME / "AppData" / "Roaming"))
 LOCAL = config.LOCALAPPDATA
@@ -51,8 +54,11 @@ def server_entry() -> tuple[str, list[str], dict]:
 
 
 def _is_legacy(entry) -> bool:
-    """A hand-written entry for this MCP: runs capcut_mcp from source."""
-    return isinstance(entry, dict) and "capcut_mcp" in json.dumps(entry)
+    """An older entry for this MCP: runs capcut_mcp from source, or the app under its old name."""
+    if not isinstance(entry, dict):
+        return False
+    text = json.dumps(entry)
+    return "capcut_mcp" in text or f"{OLD_NAME}.exe" in text or f"{OLD_NAME}\\\\" in text
 
 
 def _build_stamp(folder: Path) -> str:
@@ -95,7 +101,7 @@ def copy_program() -> str:
             stamp_file.write_text(stamp, encoding="utf-8")
             integrate()
             return (f"updated in {INSTALL_DIR} while AI apps were using it: each app switches to the new version "
-                    "when it next starts CapCut-Bridge (a new chat, or restarting the app)")
+                    "when it next starts ClipBridge (a new chat, or restarting the app)")
         shutil.rmtree(old, ignore_errors=True)
     new.rename(INSTALL_DIR)
     stamp_file.write_text(stamp, encoding="utf-8")
@@ -147,11 +153,50 @@ def _swap_in(new: Path, dest: Path) -> None:
                 except OSError:
                     pass
             raise InUse(f"{to.name} is in use and changed in this version, so it can't be swapped while AI apps "
-                        f"run CapCut-Bridge ({e.strerror}). Close those apps and the CapCut-Bridge window, then "
+                        f"run ClipBridge ({e.strerror}). Close those apps and the ClipBridge window, then "
                         "try again. Nothing was changed.")
     for f, to in todo:
         to.parent.mkdir(parents=True, exist_ok=True)
         os.replace(f, to)
+
+
+def retire_old_name() -> list[str]:
+    """Remove what CapCut-Bridge (this app's name up to 1.1.0) left: shortcuts, the Settings > Apps entry and its
+    program folder. Files a still-running old copy holds stay until it ends; sweep_old tries again later."""
+    done = []
+    for lnk in (START_LNK.with_name(f"{OLD_NAME}.lnk"), _desktop_dir() / f"{OLD_NAME}.lnk"):
+        try:
+            lnk.unlink()
+            done.append(str(lnk))
+        except OSError:
+            pass
+    try:
+        import winreg
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY.replace(NAME, OLD_NAME))
+        done.append("Settings > Apps entry")
+    except (OSError, ImportError):
+        pass
+    if _remove_old_folder():
+        done.append(str(LOCAL / OLD_NAME))
+    return done
+
+
+def _remove_old_folder() -> bool:
+    """Delete the old program folder only if nothing runs from it: a folder in use can't be renamed, so it is
+    renamed first and left alone (for a later sweep_old) if that fails. Deleting files one by one from under a
+    running copy could break it."""
+    old = LOCAL / OLD_NAME
+    if not old.is_dir() or old == INSTALL_DIR.parent:
+        return False
+    doomed = old.with_name(f"{OLD_NAME}.removing")
+    try:
+        if doomed.exists():
+            shutil.rmtree(doomed, ignore_errors=True)
+        old.rename(doomed)
+    except OSError:
+        return False
+    shutil.rmtree(doomed, ignore_errors=True)
+    return True
 
 
 def sweep_old() -> int:
@@ -167,6 +212,7 @@ def sweep_old() -> int:
     for d in INSTALL_DIR.parent.glob("app.old-*") if INSTALL_DIR.parent.is_dir() else []:
         shutil.rmtree(d, ignore_errors=True)
         gone += not d.exists()
+    gone += _remove_old_folder()  # the program folder under the old name, once no old copy runs from it
     return gone
 
 
@@ -190,7 +236,7 @@ def _desktop_dir() -> Path:
 def _shortcut(lnk: Path, exe: Path) -> bool:
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK);$s.TargetPath=$env:EXE;"
           "$s.Arguments='--panel';$s.WorkingDirectory=$env:USERPROFILE;$s.IconLocation=$env:EXE+',0';"
-          "$s.Description='CapCut-Bridge control panel';$s.Save()")
+          "$s.Description='ClipBridge control panel';$s.Save()")
     try:
         lnk.parent.mkdir(parents=True, exist_ok=True)
         _run(["powershell", "-NoProfile", "-Command", ps], env={**os.environ, "LNK": str(lnk), "EXE": str(exe)})
@@ -214,22 +260,23 @@ def integrate() -> dict:
                                 ("DisplayIcon", f"{exe},0"), ("InstallLocation", str(INSTALL_DIR)),
                                 ("UninstallString", f'"{exe}" --uninstall-app'),
                                 ("QuietUninstallString", f'"{exe}" --uninstall-app --quiet'),
-                                ("Comments", "Connects AI apps (Claude, Codex, Antigravity, ...) to CapCut desktop")):
+                                ("Comments", "Connects AI apps (Claude, Codex, Antigravity, ...) to CapCut desktop. Not made or endorsed by CapCut or ByteDance.")):
                 winreg.SetValueEx(k, name, 0, winreg.REG_SZ, value)
             for name, value in (("NoModify", 1), ("NoRepair", 1), ("EstimatedSize", size_kb)):
                 winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, value)
         out["appsList"] = True
     except OSError:
         out["appsList"] = False
+    out["oldNameRemoved"] = retire_old_name()
     return out
 
 
 def uninstall_app(quiet: bool = False) -> int:
-    """Remove CapCut-Bridge from every AI app, the shortcuts, the Settings > Apps entry and the program folder.
+    """Remove ClipBridge from every AI app, the shortcuts, the Settings > Apps entry and the program folder.
     CapCut projects, undo points, styles and voiceovers are kept."""
     import ctypes
     if not quiet and ctypes.windll.user32.MessageBoxW(
-            None, "Remove CapCut-Bridge from this PC and from your AI apps?\n\nYour CapCut projects, undo points, "
+            None, "Remove ClipBridge from this PC and from your AI apps?\n\nYour CapCut projects, undo points, "
                   "styles and voiceovers are kept.", f"Uninstall {NAME}", 0x24) != 6:
         return 1
     for c in _clients():
@@ -248,12 +295,13 @@ def uninstall_app(quiet: bool = False) -> int:
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY)
     except OSError:
         pass
+    retire_old_name()
     if INSTALL_DIR.exists():   # the running exe lives there: delete it once this process has exited
         subprocess.Popen(f'cmd /c ping -n 3 127.0.0.1 >nul & rmdir /s /q "{INSTALL_DIR}"',
                          creationflags=config.NO_WINDOW | 0x00000008, cwd=str(HOME),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not quiet:
-        ctypes.windll.user32.MessageBoxW(None, "CapCut-Bridge was removed. Restart your AI apps.", f"Uninstall {NAME}", 0x40)
+        ctypes.windll.user32.MessageBoxW(None, "ClipBridge was removed. Restart your AI apps.", f"Uninstall {NAME}", 0x40)
     return 0
 
 
@@ -366,7 +414,7 @@ def codex_add(entry: dict) -> str:
              f"env_vars = [{', '.join(q(v) for v in WINDOWS_ENV)}]"]
     if entry.get("env"):
         block.append("env = { " + ", ".join(f"{q(k)} = {q(v)}" for k, v in entry["env"].items()) + " }")
-    new = _codex_strip(text)
+    new = _codex_strip(_codex_strip(text), OLD_KEY)   # this app under its old name: replaced, not doubled
     new = (new + "\n" if new.strip() else "") + "\n".join(block) + "\n"
     p.parent.mkdir(parents=True, exist_ok=True)
     _backup(p)
@@ -379,7 +427,7 @@ def codex_remove() -> str:
     if not p.is_file():
         return ""
     text = p.read_text(encoding="utf-8")
-    new = _codex_strip(text)
+    new = _codex_strip(_codex_strip(text), OLD_KEY)
     if new != text:
         _backup(p)
         p.write_text(new, encoding="utf-8")
@@ -520,7 +568,7 @@ def install(only: Optional[list[str]] = None) -> int:
         except Exception as ex:
             failed += 1
             print(f"  [fail] {c.label}: {ex}")
-    print("Restart those apps (or reload their MCP servers) to see CapCut-Bridge.")
+    print("Restart those apps (or reload their MCP servers) to see ClipBridge.")
     return 1 if failed else 0
 
 
@@ -612,8 +660,8 @@ def _app_of(pid: int, name: str) -> Optional[str]:
 
 
 def _is_bridge(pid: int, name: str, procs) -> bool:
-    """A running CapCut-Bridge server: the packaged exe, or python running capcut_mcp / bridge.py."""
-    if name == f"{NAME.lower()}.exe":
+    """A running ClipBridge server: the packaged exe, or python running capcut_mcp / bridge.py."""
+    if name in (f"{NAME.lower()}.exe", f"{OLD_NAME.lower()}.exe"):
         return True
     if name.startswith("python") and "capcut-mcp" in _exe_path(pid):
         return True
@@ -621,7 +669,7 @@ def _is_bridge(pid: int, name: str, procs) -> bool:
 
 
 def live_connections() -> dict:
-    """{'running': {app keys running now}, 'connected': {app keys running a CapCut-Bridge server now}}."""
+    """{'running': {app keys running now}, 'connected': {app keys running a ClipBridge server now}}."""
     if os.name != "nt":
         return {"running": set(), "connected": set()}
     procs = _processes()
@@ -630,7 +678,7 @@ def live_connections() -> dict:
     for pid, (ppid, name) in procs.items():
         if not _is_bridge(pid, name, procs):
             continue
-        for _ in range(6):   # walk up: app -> (shell / node / uv) -> CapCut-Bridge
+        for _ in range(6):   # walk up: app -> (shell / node / uv) -> ClipBridge
             if ppid not in procs:
                 break
             app = _app_of(ppid, procs[ppid][1])
@@ -642,7 +690,7 @@ def live_connections() -> dict:
 
 
 def apps_status() -> list[dict]:
-    """Every supported app: on this PC? CapCut-Bridge added? An old 'capcut' entry to replace?"""
+    """Every supported app: on this PC? ClipBridge added? An old 'capcut' entry to replace?"""
     try:
         live = live_connections()
     except Exception:

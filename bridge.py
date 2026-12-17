@@ -71,6 +71,13 @@ def main() -> int:
         from capcut_mcp.panel import main as panel
         pages = _apps_after("--panel") if "--panel" in argv else None
         return panel(pages[0] if pages else "overview")
+    if getattr(sys, "frozen", False):  # tidy what an update made while this program was running left behind
+        try:
+            from capcut_mcp.register import INSTALL_DIR, sweep_old
+            if Path(sys.executable).resolve().parent == INSTALL_DIR.resolve():
+                sweep_old()
+        except Exception:
+            pass
     from capcut_mcp.server import main as serve
     serve()
     return 0

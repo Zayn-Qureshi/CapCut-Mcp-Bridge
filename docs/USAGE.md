@@ -12,6 +12,9 @@ It never clicks or types in CapCut. You open projects, press Export and use CapC
   Start menu and desktop shortcuts and a Settings > Apps entry with Uninstall, and adds it to every AI app found:
   Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf and Gemini CLI. Each app's settings file is
   backed up first. An old hand-written `capcut` entry (`python -m capcut_mcp`) is replaced, so tools never show up twice.
+- **Updating** works the same way, with your AI apps still open: run the new `CapCut-Bridge.exe --install` (or its
+  Install). Files a running copy holds are set aside and removed later; each app uses the new version from its next
+  chat or restart.
 - **Control panel pages:**
   - Overview: CapCut, AI apps, setup, projects, styles, tools.
   - Projects: open/closed state, exports, undo points with Restore.

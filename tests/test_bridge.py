@@ -143,6 +143,58 @@ check("C3", "--selftest", st_.returncode == 0 and "MCP server: OK" in st_.stdout
 dr = subprocess.run(py + ["--doctor"], capture_output=True, text=True, timeout=180, env=env)
 check("C4", "--doctor prints the checks", "Overall:" in dr.stdout, dr.stdout[-300:] + dr.stderr[-300:])
 
+# ---------------- updating while AI apps run the program
+# A copy of ping.exe stands in for a running CapCut-Bridge.exe: Windows won't overwrite or delete it while it
+# runs, but lets it be renamed. A file opened without delete sharing stands in for base_library.zip.
+import time  # noqa: E402
+inst = FAKE / "Local" / "CapCut-Bridge" / "app"
+newb = FAKE / "newbuild"
+for d, ver in ((inst, b"old"), (newb, b"new")):
+    (d / "_internal").mkdir(parents=True, exist_ok=True)
+    shutil.copy(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "PING.EXE", d / "CapCut-Bridge.exe")
+    (d / "_internal" / "lib.pyd").write_bytes(b"lib " + ver)
+    import zipfile  # noqa: E402
+    with zipfile.ZipFile(d / "_internal" / "base_library.zip", "w",
+                         zipfile.ZIP_DEFLATED if ver == b"new" else zipfile.ZIP_STORED) as z:  # same files, other bytes
+        z.writestr("os.pyc", b"same in both builds")
+with open(newb / "CapCut-Bridge.exe", "ab") as f:
+    f.write(b"new build")
+(newb / "_internal" / "added.txt").write_text("new file")
+R.INSTALL_DIR, R.integrate = inst, (lambda: None)
+R.config.FROZEN, real_exe = True, sys.executable
+sys.executable = str(newb / "CapCut-Bridge.exe")
+run = subprocess.Popen([str(inst / "CapCut-Bridge.exe"), "-n", "30", "127.0.0.1"], stdout=subprocess.DEVNULL)
+held = os.open(str(inst / "_internal" / "base_library.zip"), os.O_RDONLY)   # no delete sharing: can't be renamed
+time.sleep(1)
+try:
+    msg = R.copy_program()
+except SystemExit as e:
+    msg = f"refused: {e}"
+check("U1", "installs while the old program runs", "while AI apps were using it" in msg, msg)
+check("U2", "changed and new files are in", (inst / "CapCut-Bridge.exe").read_bytes().endswith(b"new build")
+      and (inst / "_internal" / "lib.pyd").read_bytes() == b"lib new" and (inst / "_internal" / "added.txt").exists())
+check("U3", "the running copy keeps going", run.poll() is None)
+check("U4", "an unchanged file in use (same zip contents, other bytes) is left alone", not list(inst.rglob("base_library.zip.old-*")))
+check("U5", "the old files wait, set aside", len(list(inst.rglob("*.old-*"))) == 2, sorted(p.name for p in inst.rglob("*.old-*")))
+run.kill(); run.wait()
+time.sleep(0.5)
+R.sweep_old()
+check("U6", "removed once nothing uses them", not list(inst.rglob("*.old-*")), sorted(p.name for p in inst.rglob("*.old-*")))
+with zipfile.ZipFile(newb / "_internal" / "base_library.zip", "w") as z:   # a changed file that can't move
+    z.writestr("os.pyc", b"changed this time")
+with open(newb / "CapCut-Bridge.exe", "ab") as f:
+    f.write(b" again")
+before = {p.name: p.read_bytes() for p in inst.rglob("*") if p.is_file()}
+try:
+    msg = R.copy_program()
+except SystemExit as e:
+    msg = f"refused: {e}"
+after = {p.name: p.read_bytes() for p in inst.rglob("*") if p.is_file()}
+check("U7", "a changed file that can't move: refused, nothing changed", msg.startswith("refused") and "Nothing was changed" in msg
+      and before == after, (msg, set(after) ^ set(before)))
+os.close(held)
+sys.executable, R.config.FROZEN = real_exe, False
+
 shutil.rmtree(FAKE, ignore_errors=True)
 bad = [r for r in results if not r[2]]
 print(f"TOTAL {len(results)}: {len(results) - len(bad)} pass, {len(bad)} fail")

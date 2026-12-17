@@ -79,6 +79,7 @@ def copy_program() -> str:
     if stamp_file.is_file() and stamp_file.read_text(encoding="utf-8").strip() == stamp:
         integrate()
         return f"this build is already installed in {INSTALL_DIR}"
+    sweep_old()
     new = INSTALL_DIR.with_name("app.new")
     shutil.rmtree(new, ignore_errors=True)
     shutil.copytree(src, new)
@@ -86,24 +87,87 @@ def copy_program() -> str:
         old = INSTALL_DIR.with_name(f"app.old-{time.strftime('%Y%m%d-%H%M%S')}")
         try:
             INSTALL_DIR.rename(old)
-        except OSError:
+        except OSError:  # AI apps are running it: swap file by file instead
             try:
-                with open(INSTALL_DIR / f"{NAME}.exe", "r+b"):   # fails while any copy of it runs
-                    pass
-                shutil.copytree(new, INSTALL_DIR, dirs_exist_ok=True)
-            except OSError:
-                raise InUse(f"{INSTALL_DIR} is in use: close the AI apps that run CapCut-Bridge and the "
-                            "CapCut-Bridge window, then try again.")
+                _swap_in(new, INSTALL_DIR)
             finally:
                 shutil.rmtree(new, ignore_errors=True)
             stamp_file.write_text(stamp, encoding="utf-8")
             integrate()
-            return f"updated in {INSTALL_DIR}"
+            return (f"updated in {INSTALL_DIR} while AI apps were using it: each app switches to the new version "
+                    "when it next starts CapCut-Bridge (a new chat, or restarting the app)")
         shutil.rmtree(old, ignore_errors=True)
     new.rename(INSTALL_DIR)
     stamp_file.write_text(stamp, encoding="utf-8")
     integrate()
     return f"installed in {INSTALL_DIR}"
+
+
+OLD_TAG = ".old-"
+
+
+def _same(a: Path, b: Path, filecmp) -> bool:
+    """Same file, or for a zip the same files inside (each build repacks base_library.zip with other bytes)."""
+    if a.stat().st_size == b.stat().st_size and filecmp.cmp(a, b, shallow=False):
+        return True
+    if a.suffix.lower() == ".zip":
+        import zipfile
+        try:
+            with zipfile.ZipFile(a) as za, zipfile.ZipFile(b) as zb:
+                return {i.filename: i.CRC for i in za.infolist()} == {i.filename: i.CRC for i in zb.infolist()}
+        except (OSError, zipfile.BadZipFile):
+            return False
+    return False
+
+
+def _swap_in(new: Path, dest: Path) -> None:
+    """Put every changed file of `new` into `dest`. A file a running copy holds can't be overwritten on Windows
+    but can usually be renamed: it is moved aside (name.old-<time>) and removed by sweep_old once nothing uses
+    it. Unchanged files are left alone (some, like Python's base_library.zip, can't even be renamed while in
+    use). All renames happen before any new file goes in, so a blocked file changes nothing."""
+    import filecmp
+    tag = OLD_TAG + time.strftime("%Y%m%d%H%M%S")
+    todo = []
+    for f in sorted(p for p in new.rglob("*") if p.is_file()):
+        to = dest / f.relative_to(new)
+        if to.is_file() and _same(f, to, filecmp):
+            continue
+        todo.append((f, to))
+    aside = []
+    for f, to in todo:
+        if not to.exists():
+            continue
+        try:
+            os.replace(to, to.with_name(to.name + tag))
+            aside.append(to)
+        except OSError as e:
+            for back in reversed(aside):  # undo: leave the install as it was
+                try:
+                    os.replace(back.with_name(back.name + tag), back)
+                except OSError:
+                    pass
+            raise InUse(f"{to.name} is in use and changed in this version, so it can't be swapped while AI apps "
+                        f"run CapCut-Bridge ({e.strerror}). Close those apps and the CapCut-Bridge window, then "
+                        "try again. Nothing was changed.")
+    for f, to in todo:
+        to.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(f, to)
+
+
+def sweep_old() -> int:
+    """Remove files and folders left by updates made while the app was running; skip any still in use."""
+    gone = 0
+    if INSTALL_DIR.is_dir():
+        for f in [p for p in INSTALL_DIR.rglob(f"*{OLD_TAG}*") if p.is_file()]:
+            try:
+                f.unlink()
+                gone += 1
+            except OSError:
+                pass
+    for d in INSTALL_DIR.parent.glob("app.old-*") if INSTALL_DIR.parent.is_dir() else []:
+        shutil.rmtree(d, ignore_errors=True)
+        gone += not d.exists()
+    return gone
 
 
 START_LNK = APPDATA / "Microsoft" / "Windows" / "Start Menu" / "Programs" / f"{NAME}.lnk"
